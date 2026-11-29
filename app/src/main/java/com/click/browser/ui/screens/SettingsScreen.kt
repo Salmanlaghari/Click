@@ -88,6 +88,15 @@ fun SettingsScreen(
     protectionLevel: String,
     onOpenProtection: () -> Unit,
     onOpenPrivacySafety: () -> Unit,
+    // --- Website Tools & Security hub (Prince, 29 Nov 2026: the website
+    // tools that were hidden in drawer/feature pages must live in
+    // Settings, in the security section, like Brave/Chrome) ---
+    onOpenSiteSettingsHub: () -> Unit = {},
+    onOpenPrivacyGuards: () -> Unit = {},
+    onOpenSecureDns: () -> Unit = {},
+    onOpenAdvancedSecurity: () -> Unit = {},
+    onOpenUserscripts: () -> Unit = {},
+    onOpenExtensionsFromSettings: () -> Unit = {},
     // --- Reports ---
     onOpenReports: () -> Unit,
     onOpenCatLog: () -> Unit,
@@ -758,6 +767,60 @@ fun SettingsScreen(
                             Icons.Default.Info,
                             theme
                         ) { page = "About" }
+                    }
+                }
+                item {
+                    SectionHeader("Website Tools & Security", Icons.Default.Security, theme)
+                }
+                item {
+                    CardRow(theme) {
+                        ActionRow(
+                            "Site Settings",
+                            "Permissions, JavaScript, desktop site and per-site choices",
+                            Icons.Default.Public,
+                            theme,
+                            onOpenSiteSettingsHub
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Privacy Guards",
+                            "Block WebRTC and run the WebRTC leak test",
+                            Icons.Default.Security,
+                            theme,
+                            onOpenPrivacyGuards
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Secure DNS",
+                            "DNS-over-HTTPS provider, strict DNS and V9 Shield",
+                            Icons.Default.Dns,
+                            theme,
+                            onOpenSecureDns
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Advanced Security",
+                            "App integrity and safety checks",
+                            Icons.Default.Lock,
+                            theme,
+                            onOpenAdvancedSecurity
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Userscripts",
+                            "Install, enable and manage userscripts",
+                            Icons.Default.Code,
+                            theme,
+                            onOpenUserscripts
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Extensions",
+                            "Installed add-ons, their actions and options",
+                            Icons.Default.Extension,
+                            theme,
+                            onOpenExtensionsFromSettings
+                        )
                     }
                 }
             } else {
