@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -180,6 +182,7 @@ internal fun InstalledAddonsPanel(
     addOns: List<InstalledAddonPanelItem>,
     isLoading: Boolean,
     errorMessage: String?,
+    warningMessage: String? = null,
     onRefresh: () -> Unit,
     onOpenAction: (String) -> Unit,
     onOpenOptions: (String) -> Unit,
@@ -199,6 +202,11 @@ internal fun InstalledAddonsPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // The sheet's content must scroll itself: with several
+                // add-ons the grid + detail card + store button are taller
+                // than the sheet, and an unscrolled Column just clips the
+                // overflow away (tiles and controls unreachable).
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -228,6 +236,13 @@ internal fun InstalledAddonsPanel(
             if (!currentTabUsesGecko) {
                 Text(
                     ExtensionUiGuidance.webViewTabNotice,
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 12.sp
+                )
+            }
+            if (warningMessage != null) {
+                Text(
+                    warningMessage,
                     color = MaterialTheme.colorScheme.error,
                     fontSize = 12.sp
                 )

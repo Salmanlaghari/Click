@@ -627,7 +627,7 @@ class MainActivity : FragmentActivity() {
                         tabId = popup.ownerTabId,
                         url = null,
                         code = com.click.browser.engine.ClickCatLogCode.EXTENSION_POPUP_FAILED,
-                        eventDetails = "Extension popup failed to render: ${popup.title}"
+                        eventDetails = "Extension popup failed to render (${popup.failureEvent?.name ?: "unknown event"}): ${popup.title}"
                     )
                 }
             ).also { normalTabExtensionRouter = it }
@@ -2383,6 +2383,8 @@ class MainActivity : FragmentActivity() {
             var installedAddonPanelItems by remember { mutableStateOf<List<InstalledAddonPanelItem>>(emptyList()) }
             var installedAddonPanelLoading by remember { mutableStateOf(false) }
             var installedAddonPanelError by remember { mutableStateOf<String?>(null) }
+            var installedAddonPanelWarning by remember { mutableStateOf<String?>(null) }
+            var installedAddonPanelPreinstalledRetried by remember { mutableStateOf(false) }
             var installedAddonPanelRequestId by remember { mutableIntStateOf(0) }
             LaunchedEffect(geckoTabPopupState.value) {
                 if (geckoTabPopupState.value != null) showInstalledAddonsPanel = false
@@ -2426,11 +2428,41 @@ class MainActivity : FragmentActivity() {
                             }
                             itemResult.fold(
                                 onSuccess = { items ->
-                                    runOnUiThread {
-                                        if (requestId == installedAddonPanelRequestId) {
-                                            installedAddonPanelItems = items
-                                            installedAddonPanelLoading = false
-                                            installedAddonPanelError = null
+                                    // Click's bundled add-ons must always be in
+                                    // this list. If one is missing, its built-in
+                                    // install failed silently on this device —
+                                    // retry the install once and reload instead
+                                    // of presenting an incomplete grid as the
+                                    // truth; if it is still missing, the panel
+                                    // says so (warning) instead of hiding it.
+                                    val missingPreinstalled = PreinstalledExtensions.entries
+                                        .filter { entry -> items.none { it.id == entry.id } }
+                                    if (missingPreinstalled.isNotEmpty() &&
+                                        !installedAddonPanelPreinstalledRetried
+                                    ) {
+                                        // This callback runs on a GeckoView
+                                        // background thread — write Compose
+                                        // state on the UI thread like every
+                                        // other branch of this function (Kilo
+                                        // suggestion on PR #276).
+                                        runOnUiThread {
+                                            installedAddonPanelPreinstalledRetried = true
+                                        }
+                                        PreinstalledExtensions.ensureInstalled(applicationContext) {
+                                            if (requestId == installedAddonPanelRequestId) {
+                                                loadInstalledAddonPanelItems()
+                                            }
+                                        }
+                                    } else {
+                                        runOnUiThread {
+                                            if (requestId == installedAddonPanelRequestId) {
+                                                installedAddonPanelItems = items
+                                                installedAddonPanelLoading = false
+                                                installedAddonPanelError = null
+                                                installedAddonPanelWarning =
+                                                    if (missingPreinstalled.isEmpty()) null
+                                                    else "Click's built-in add-ons (${missingPreinstalled.joinToString { it.displayName }}) couldn't be loaded. Tap refresh to try again."
+                                            }
                                         }
                                     }
                                 },
@@ -2461,6 +2493,8 @@ class MainActivity : FragmentActivity() {
             fun refreshInstalledAddonPanel() {
                 installedAddonPanelLoading = true
                 installedAddonPanelError = null
+                installedAddonPanelWarning = null
+                installedAddonPanelPreinstalledRetried = false
                 // The pre-installed extensions must be in the runtime before
                 // the list is read, or a first-ever panel open could miss them.
                 PreinstalledExtensions.ensureInstalled(applicationContext) {
@@ -8046,6 +8080,7 @@ class MainActivity : FragmentActivity() {
                                     addOns = panelItems,
                                     isLoading = installedAddonPanelLoading,
                                     errorMessage = installedAddonPanelError,
+                                    warningMessage = installedAddonPanelWarning,
                                     onRefresh = { refreshInstalledAddonPanel() },
                                     onOpenAction = { extensionId ->
                                         val tab = currentTab
@@ -8061,6 +8096,16 @@ class MainActivity : FragmentActivity() {
                                                 "This add-on action is unavailable on the active regular tab.",
                                                 Toast.LENGTH_SHORT
                                             ).show()
+                                        } else {
+                                            // Dispatch accepted: close the panel so
+                                            // the add-on's popup (or page) opens in
+                                            // front instead of behind this sheet,
+                                            // and the tap has a visible result. A
+                                            // background-only add-on simply runs —
+                                            // before this, the panel stayed open
+                                            // and the button looked dead (Prince's
+                                            // device report, 29 Nov 2026).
+                                            showInstalledAddonsPanel = false
                                         }
                                     },
                                     onOpenOptions = { extensionId ->
