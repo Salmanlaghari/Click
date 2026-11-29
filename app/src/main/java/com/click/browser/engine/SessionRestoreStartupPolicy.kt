@@ -18,18 +18,20 @@ internal fun sessionRestoreStartupAction(
     }
 
 /**
- * After startup, the first visible surface must be the mode's home
- * dashboard — not a restored web page.
+ * On a plain launch (no external link), the restored tab list gets the
+ * mode's home tab ("about:blank") prepended, so the dashboard is always
+ * present as the first tab and one tap away via the Home button.
  *
- * Root cause this fixes (1.7.0 device report): the per-mode dashboards are
- * composed only while the active tab is the home tab ("about:blank"), but
- * automatic session restore replaced the initial home tab with the saved
- * web tabs, and a home tab can never be part of a saved snapshot
- * (SessionRestore only persists http/https URLs). A returning user
- * therefore launched straight into a web page in every mode and never saw
- * a dashboard. Landing on home applies whenever Click itself decides the
- * first tab; an external link that explicitly opened Click
- * ([startViewUrl] != null) still lands in the foreground instead.
+ * The home tab is PREPENDED, not selected: the previously active restored
+ * tab stays in front, so a returning user lands back on the page they
+ * left (Chrome parity; Prince's device report, 29 Nov 2026). An earlier
+ * design selected the home tab at every launch (the 1.7.0 fix: restored
+ * pages hid the dashboards entirely, because a home tab can never be
+ * part of a saved snapshot — SessionRestore only persists http/https
+ * URLs) — but that read as "my page is gone" whenever the app was
+ * relaunched after a minimise, so selection now stays with the user's
+ * tab. An external link that explicitly opened Click ([startViewUrl]
+ * != null) gets no home tab prepended; the link lands in front instead.
  */
-internal fun shouldLandOnHomeDashboard(startViewUrl: String?): Boolean =
+internal fun shouldPrependHomeTab(startViewUrl: String?): Boolean =
     startViewUrl == null

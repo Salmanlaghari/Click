@@ -1840,6 +1840,30 @@ class MainActivity : FragmentActivity() {
                 RecentlyClosedTabs.remove(closedTab)
             }
 
+            /**
+             * Home action (bottom nav + browser menu): switch TO the home
+             * tab instead of overwriting the current one. Before this fix
+             * both Home handlers set `currentTab.url = "about:blank"` and
+             * loaded a blank page into the current tab's session, which
+             * destroyed the page the user was on — its title and thumbnail
+             * survived, so the tab switcher showed the old page over an
+             * "about:blank" URL and selecting it could only show the
+             * dashboard (Prince's device report, 29 Nov 2026). Chrome
+             * parity: Home never destroys the current page; the home tab
+             * is selected if one exists, otherwise created at the front.
+             * Private tabs also use "about:blank" but are never the home
+             * tab, so they are skipped.
+             */
+            fun selectOrCreateHomeTab() {
+                val homeIndex = tabs.indexOfFirst { !it.isIncognito && it.url == "about:blank" }
+                if (homeIndex >= 0) {
+                    activeTabIndex = homeIndex
+                } else {
+                    tabs.add(0, TabItem(url = "about:blank", title = "Home"))
+                    activeTabIndex = 0
+                }
+            }
+
             fun discardPendingTabUndoForMode(mode: BrowserMode) {
                 val pendingUndoMode = lastClosedTab?.mode ?: return
                 if (pendingUndoMode !in RecentlyClosedTabs.historyScopeModesFor(mode)) return
@@ -2011,23 +2035,27 @@ class MainActivity : FragmentActivity() {
                         // Default landing is the previously active restored
                         // tab; the two explicit cases below override it.
                         activeTabIndex = savedActive.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
-                        if (shouldLandOnHomeDashboard(startViewUrl)) {
-                            // Land on this mode's home dashboard, with the
-                            // restored tabs kept behind it. Before this fix
-                            // the restore replaced the initial home tab, and
-                            // because a home tab ("about:blank") is never
-                            // part of a saved snapshot, the dashboards —
-                            // composed only while the home tab is active —
-                            // were never shown to a returning user (the
-                            // 1.7.0 device report). See
-                            // SessionRestoreStartupPolicy. The home tab is
-                            // "about:blank" on purpose (the same target the
-                            // bottom-nav Home button uses): homeUrl() can be
-                            // a custom http(s) page, which would render as a
-                            // web page instead of the dashboard and would be
-                            // persisted into the next session snapshot.
+                        if (shouldPrependHomeTab(startViewUrl)) {
+                            // Prepend this mode's home tab so the dashboard
+                            // is always present as the first tab, but keep
+                            // the previously active restored tab selected:
+                            // a returning user lands back on the page they
+                            // left, like Chrome (Prince's device report,
+                            // 29 Nov 2026 — selecting the home tab at every
+                            // launch read as "my page is gone" after a
+                            // minimise/relaunch). A home tab can never be
+                            // part of a saved snapshot (SessionRestore only
+                            // persists http/https URLs), so without this
+                            // prepend the restored list would have no home
+                            // tab at all. See SessionRestoreStartupPolicy.
+                            // The home tab is "about:blank" on purpose (the
+                            // same target the bottom-nav Home button uses):
+                            // homeUrl() can be a custom http(s) page, which
+                            // would render as a web page instead of the
+                            // dashboard and would be persisted into the
+                            // next session snapshot.
                             tabs.add(0, TabItem(url = "about:blank", title = "Home"))
-                            activeTabIndex = 0
+                            activeTabIndex = (savedActive + 1).coerceIn(0, tabs.lastIndex)
                         } else {
                             // The policy returns false only for an explicit
                             // external VIEW link, so startViewUrl is
@@ -10838,8 +10866,7 @@ class MainActivity : FragmentActivity() {
                                     onStopLoading = { showBrowserMenu = false; stopCurrentTabLoading() },
                                     onHome = {
                                         showBrowserMenu = false
-                                        currentTab.url = "about:blank"
-                                        currentTab.browserSession?.loadUrl("about:blank")
+                                        selectOrCreateHomeTab()
                                     },
                                     onNewTab = {
                                         showBrowserMenu = false
@@ -11267,10 +11294,7 @@ class MainActivity : FragmentActivity() {
                                 ClickBottomNav(
                                     theme = theme,
                                     tabCount = tabs.size,
-                                    onHome = {
-                                        currentTab.url = "about:blank"
-                                        currentTab.browserSession?.loadUrl("about:blank")
-                                    },
+                                    onHome = { selectOrCreateHomeTab() },
                                     onTabs = { showTabsManager = true },
                                     onAi = { if (tamperBlocked) showTamperDialog = true else showAiChat = true },
                                     onBookmarks = { showBookmarks = true },
