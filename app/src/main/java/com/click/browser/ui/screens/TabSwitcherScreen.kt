@@ -190,13 +190,14 @@ fun TabSwitcherScreen(
             )
 
             // Compact tab cards (Prince, 2026-11-28: "tabs ki size kam
-            // karo"): tighter spacing + a shorter thumbnail aspect below
-            // means more tabs visible per screen while previews stay
-            // readable.
+            // karo"; 29 Nov follow-up: the 2-across pass still read as
+            // full-size — "size chhoti nahin hui"): an adaptive grid now
+            // fits three cards across on a phone, with tighter spacing —
+            // cards are visibly smaller and more tabs fit per screen.
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                columns = GridCells.Adaptive(minSize = 118.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .weight(1f)
                     .padding(bottom = 8.dp)
@@ -307,7 +308,7 @@ fun TabSwitcherScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .aspectRatio(1.05f)
+                                    .aspectRatio(1.0f)
                                     .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                                     .background(theme.background)
                             ) {
@@ -385,7 +386,7 @@ fun TabSwitcherScreen(
                                 }
                             }
                             // Title + URL
-                            Column(modifier = Modifier.padding(8.dp)) {
+                            Column(modifier = Modifier.padding(6.dp)) {
                                 Text(
                                     text = tab.title.ifBlank { "New Tab" },
                                     fontSize = 12.sp,
