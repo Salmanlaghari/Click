@@ -22,7 +22,13 @@ internal data class NormalTabExtensionPopup(
     val extensionId: String,
     val title: String,
     val session: GeckoSession,
-    val renderState: NormalTabExtensionPopupRenderState = NormalTabExtensionPopupRenderState.LOADING
+    val renderState: NormalTabExtensionPopupRenderState = NormalTabExtensionPopupRenderState.LOADING,
+    /** The exact event that moved the popup into FAILED (page-load failure,
+     *  renderer crash/kill, or the render timeout); null while it has not
+     *  failed. Recorded in the failure diagnostic so the cause is visible
+     *  in the Developer dashboard's Recent Errors instead of a bare
+     *  "did not render". */
+    val failureEvent: NormalTabExtensionPopupEvent? = null
 )
 
 internal enum class NormalTabExtensionPopupRenderState { LOADING, READY, FAILED }
@@ -313,7 +319,11 @@ internal class NormalTabExtensionRouter(
         if (current.session !== session) return
         val next = popupRenderStateAfter(current.renderState, event)
         if (next == current.renderState) return
-        popup = current.copy(renderState = next)
+        popup = current.copy(
+            renderState = next,
+            failureEvent = if (next == NormalTabExtensionPopupRenderState.FAILED) event
+            else current.failureEvent
+        )
         onPopupChanged(popup)
         if (next == NormalTabExtensionPopupRenderState.FAILED) {
             // FAILED is terminal and reachable only from a non-FAILED state

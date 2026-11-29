@@ -627,7 +627,7 @@ class MainActivity : FragmentActivity() {
                         tabId = popup.ownerTabId,
                         url = null,
                         code = com.click.browser.engine.ClickCatLogCode.EXTENSION_POPUP_FAILED,
-                        eventDetails = "Extension popup failed to render: ${popup.title}"
+                        eventDetails = "Extension popup failed to render (${popup.failureEvent?.name ?: "unknown event"}): ${popup.title}"
                     )
                 }
             ).also { normalTabExtensionRouter = it }
