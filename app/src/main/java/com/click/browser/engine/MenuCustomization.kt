@@ -33,6 +33,7 @@ object MenuCustomization {
         SHARE("Share…"),
         OPEN_IN_APP("Open in app"),
         USERSCRIPTS("Userscripts"),
+        EXTENSIONS("Extensions"),
         FIND_IN_PAGE("Find in page", FeatureId.FIND_IN_PAGE),
         TRANSLATE("Translate"),
         DESKTOP_SITE("Wide layout", FeatureId.DESKTOP),

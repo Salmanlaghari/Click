@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -543,11 +544,28 @@ private fun AddonPanelIcon(addOn: InstalledAddonPanelItem, size: Dp = 30.dp) {
             modifier = Modifier.size(size)
         )
     } else {
-        Icon(
-            Icons.Default.Extension,
-            contentDescription = addOn.name,
-            modifier = Modifier.size(size),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        // No bundled icon asset (add-ons installed from the store): a
+        // letter avatar gives every extension its own distinct visual
+        // identity instead of the same generic puzzle glyph (Prince,
+        // 29 Nov 2026: the extension list must show extension icons).
+        val palette = listOf(
+            Color(0xFF2563EB), Color(0xFF7C3AED), Color(0xFF059669),
+            Color(0xFFD97706), Color(0xFFDC2626), Color(0xFF0891B2)
         )
+        val avatarColor = palette[addOn.name.hashCode().mod(palette.size)]
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(avatarColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = addOn.name.trim().firstOrNull()?.uppercase() ?: "?",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.45f).sp
+            )
+        }
     }
 }

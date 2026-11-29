@@ -79,6 +79,7 @@ fun BrowserMenuSheet(
     onShare: () -> Unit,
     onOpenInApp: () -> Unit = {},
     onUserscripts: () -> Unit = {},
+    onExtensions: () -> Unit = {},
     onFindInPage: () -> Unit,
     onTranslate: () -> Unit,
     onToggleDesktopSite: () -> Unit,
@@ -195,6 +196,10 @@ fun BrowserMenuSheet(
                         MenuCustomization.MenuItemId.USERSCRIPTS -> MenuRow(
                             theme = theme, icon = Icons.Default.Code,
                             label = "Userscripts", onClick = onUserscripts
+                        )
+                        MenuCustomization.MenuItemId.EXTENSIONS -> MenuRow(
+                            theme = theme, icon = Icons.Default.Extension,
+                            label = "Extensions", onClick = onExtensions
                         )
                         MenuCustomization.MenuItemId.FIND_IN_PAGE -> MenuRow(
                             theme = theme, icon = Icons.Default.Search,

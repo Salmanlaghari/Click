@@ -5483,6 +5483,31 @@ class MainActivity : FragmentActivity() {
                                                     onDeveloperToolsClick = { openDevToolsTab(1) },
                                                     showExtensionButton = showExtensionButton,
                                                     onAddonsClick = { requestExtensionsForTab(currentTab) },
+                                                    extensionActions = if (showExtensionButton) {
+                                                        geckoTabActionsState.value[currentTab.id].orEmpty().take(2).map { action ->
+                                                            com.click.browser.ui.screens.ToolbarExtensionAction(
+                                                                extensionId = action.extensionId,
+                                                                label = action.label,
+                                                                iconAssetPath = PreinstalledExtensions.entry(action.extensionId)?.iconAssetPath
+                                                            )
+                                                        }
+                                                    } else emptyList(),
+                                                    onExtensionActionClick = { extensionId ->
+                                                        val tab = currentTab
+                                                        val action = geckoTabActionsState.value[tab.id]
+                                                            .orEmpty()
+                                                            .firstOrNull { it.extensionId == extensionId }
+                                                        if (tab.engine != BrowserTabEngine.GECKOVIEW || tab.isIncognito ||
+                                                            action == null || normalTabExtensionRouter?.clickAction(tab.id, action, tab.url) !=
+                                                            NormalTabActionDispatchResult.REQUESTED
+                                                        ) {
+                                                            Toast.makeText(
+                                                                this@MainActivity,
+                                                                "This add-on action is unavailable on the active regular tab.",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    },
                                                     onSearchEngineClick = { showSearchEnginePicker = true }
                                                 )
                                                 // Thin page-load progress indicator — visible for the
@@ -10919,6 +10944,7 @@ class MainActivity : FragmentActivity() {
                                         this@MainActivity.openPageInExternalApp(currentTab.url)
                                     },
                                     onUserscripts = { showBrowserMenu = false; showUserscripts = true },
+                                    onExtensions = { showBrowserMenu = false; requestExtensionsForTab(currentTab) },
                                     onFindInPage = {
                                         showBrowserMenu = false
                                         findQuery = ""
