@@ -36,21 +36,22 @@ class SessionRestoreStartupPolicyTest {
         )
     }
 
-    // Home-landing regression (1.7.0 device report): dashboards compose
-    // only on the home tab, and a home tab is never restorable
-    // (SessionRestore persists http/https only), so a plain launch must
-    // land on the dashboard even when a session was restored — otherwise
-    // the restored web page hides every mode dashboard.
+    // Home-prepend policy: a plain launch keeps a home tab at the front
+    // of the restored list (the dashboard stays one tap away), but the
+    // previously active restored tab keeps the selection — a returning
+    // user lands back on their page (Prince's device report, 29 Nov
+    // 2026). An external-link launch gets no home tab prepended; the
+    // link lands in front instead.
     @Test
-    fun plainLaunchLandsOnHomeDashboard() {
-        assertEquals(true, shouldLandOnHomeDashboard(startViewUrl = null))
+    fun plainLaunchPrependsHomeTab() {
+        assertEquals(true, shouldPrependHomeTab(startViewUrl = null))
     }
 
     @Test
-    fun externalLinkLaunchKeepsTheLinkInFront() {
+    fun externalLinkLaunchDoesNotPrependHomeTab() {
         assertEquals(
             false,
-            shouldLandOnHomeDashboard(startViewUrl = "https://example.com/article")
+            shouldPrependHomeTab(startViewUrl = "https://example.com/article")
         )
     }
 }
