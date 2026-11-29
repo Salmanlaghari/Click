@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.widget.Toast
@@ -104,6 +105,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -129,6 +131,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -2528,6 +2531,65 @@ private fun CompactModeSelector(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * One installed add-on's toolbar action, rendered as a one-tap button in
+ * the address bar (Prince, 29 Nov 2026: the extension's own button must
+ * sit on the toolbar like Firefox/Chrome — not only inside the panel).
+ */
+data class ToolbarExtensionAction(
+    val extensionId: String,
+    val label: String,
+    val iconAssetPath: String? = null
+)
+
+@Composable
+private fun ToolbarExtensionActionButton(
+    action: ToolbarExtensionAction,
+    theme: ModeTheme,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val iconPath = action.iconAssetPath
+    val bitmap by produceState<Bitmap?>(initialValue = null, iconPath) {
+        value = if (iconPath.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    context.assets.open(iconPath).use { stream -> BitmapFactory.decodeStream(stream) }
+                }.getOrNull()
+            }
+        }
+    }
+    IconButton(onClick = onClick, modifier = Modifier.size(34.dp)) {
+        val loaded = bitmap
+        if (loaded != null) {
+            Image(
+                bitmap = loaded.asImageBitmap(),
+                contentDescription = action.label,
+                modifier = Modifier.size(20.dp)
+            )
+        } else {
+            // Store-installed add-ons have no bundled icon asset: a letter
+            // avatar keeps every extension visually distinct on the bar.
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(theme.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = action.label.trim().firstOrNull()?.uppercase() ?: "?",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun CompactBrowseBar(
     theme: ModeTheme,
@@ -2563,6 +2625,8 @@ fun CompactBrowseBar(
     onDeveloperToolsClick: () -> Unit = {},
     showExtensionButton: Boolean = false,
     onAddonsClick: () -> Unit = {},
+    extensionActions: List<ToolbarExtensionAction> = emptyList(),
+    onExtensionActionClick: (String) -> Unit = {},
     onSearchEngineClick: () -> Unit = {},
     historyItems: List<HistoryItem> = emptyList(),
     remoteSuggestionsEnabled: Boolean = true
@@ -2861,6 +2925,13 @@ fun CompactBrowseBar(
                                 contentDescription = if (isPageLoading) "Stop loading" else if (canReload) "Reload" else "Reload unavailable",
                                 tint = if (!isPageLoading && !canReload) theme.onSurface.copy(alpha = 0.38f) else theme.onSurface,
                                 modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        extensionActions.take(2).forEach { action ->
+                            ToolbarExtensionActionButton(
+                                action = action,
+                                theme = theme,
+                                onClick = { onExtensionActionClick(action.extensionId) }
                             )
                         }
                         if (showExtensionButton) {
