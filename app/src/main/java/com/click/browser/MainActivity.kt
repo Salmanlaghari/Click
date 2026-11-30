@@ -6093,7 +6093,14 @@ class MainActivity : FragmentActivity() {
                                                             onUrlChanged = { url ->
                                                                 tabs.firstOrNull { it.id == tabId }?.let { changedTab ->
                                                                     changedTab.passwordAutofillPromptGuard.onNavigationStarted()
-                                                                    changedTab.url = url
+                                                                    // A blank report from a reopened
+                                                                    // session must never erase the
+                                                                    // tab's real page (Prince's
+                                                                    // minimise → return report,
+                                                                    // 30 Nov 2026).
+                                                                    if (!isSpuriousBlankUrlReport(url, changedTab.url)) {
+                                                                        changedTab.url = url
+                                                                    }
                                                                 }
                                                             },
                                                             onConnectionSecurityChanged = { info ->
@@ -6197,7 +6204,9 @@ class MainActivity : FragmentActivity() {
                                                                         }
                                                                         if (generation < tab.geckoNavigationGeneration) return@let
                                                                         tab.geckoNavigationGeneration = generation
-                                                                        tab.url = url
+                                                                        if (!isSpuriousBlankUrlReport(url, tab.url)) {
+                                                                            tab.url = url
+                                                                        }
                                                                         tab.loadProgress = 0
                                                                         tab.isPageLoading = true
                                                                         tab.hasCommittedContent = false
@@ -6277,7 +6286,9 @@ class MainActivity : FragmentActivity() {
                                                                             return@let
                                                                         }
                                                                         val outcome = completion.outcome
-                                                                        tab.url = completion.url
+                                                                        if (!isSpuriousBlankUrlReport(completion.url, tab.url)) {
+                                                                            tab.url = completion.url
+                                                                        }
                                                                         tab.isPageLoading = false
                                                                         tab.loadProgress = if (outcome.commitsContent) 100 else 0
                                                                         tab.hasCommittedContent = outcome.commitsContent

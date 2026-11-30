@@ -68,6 +68,38 @@ internal fun geckoSessionStartupPlan(
 }
 
 /**
+ * The URL a tab is known to be on after the engine reports [reported].
+ *
+ * A reopened or state-restored session can report "about:blank" before —
+ * or instead of — re-displaying the tab's real page: the renderer process
+ * is killed while Click is minimised (Prince's device report, 30 Nov
+ * 2026: "minimize karke wapas aata hoon to Click meri activity kill kar
+ * deta hai, main homepage par aa jata hoon"), recovery reopens the
+ * session, and the blank report then overwrote the tab's URL everywhere —
+ * the session snapshot dropped the tab (blank URLs are not restorable),
+ * the next session recreation had nothing to load, and recovery itself
+ * lost the page it was supposed to recover. A blank report must therefore
+ * never un-know a real page. Only a blank load the app itself explicitly
+ * requested through [GeckoBrowserTabSession.loadUrl] (an address-bar
+ * "about:blank", the Home target) may replace the known URL.
+ */
+internal fun geckoKnownPageUrlAfterReport(
+    current: String,
+    reported: String,
+    explicitBlankLoad: Boolean
+): String {
+    val reportedIsBlank = reported.isBlank() || reported == "about:blank"
+    val currentIsRealPage = current.startsWith("http://") || current.startsWith("https://")
+    return if (reportedIsBlank && currentIsRealPage && !explicitBlankLoad) current else reported
+}
+
+/** True when [reported] is a blank report that must not overwrite a tab's
+ *  real (http/https) page URL in the UI tab state. */
+internal fun isSpuriousBlankUrlReport(reported: String, currentTabUrl: String): Boolean =
+    (reported.isBlank() || reported == "about:blank") &&
+        (currentTabUrl.startsWith("http://") || currentTabUrl.startsWith("https://"))
+
+/**
  * Whether the session's initial-URL load re-displays a page its tab already
  * had — a tab restored from the saved snapshot whose Gecko state did not
  * survive (never captured, over the snapshot size cap, or unparseable), or
@@ -190,6 +222,11 @@ internal class GeckoBrowserTabSession(
     private var userscriptDelegateAttached = false
     private var devToolsDelegateAttached = false
     @Volatile private var lastKnownPageUrl: String = initialUrl.ifBlank { "about:blank" }
+
+    /** Set when [loadUrl] itself requests a blank page, so the resulting
+     *  blank report is allowed to replace the known URL (see
+     *  [geckoKnownPageUrlAfterReport]); consumed by the next blank report. */
+    @Volatile private var explicitBlankLoad = false
     @Volatile private var latestConnectionSecurityInfo = ConnectionSecurityPolicy.unknown(initialUrl)
 
     /** Blocked-content count for the page currently loading/loaded in this
@@ -312,15 +349,26 @@ internal class GeckoBrowserTabSession(
                 }?.let { trackingPermission ->
                     onSiteTrackingProtectionChanged(trackingPermission)
                 }
-                url?.let {
-                    if (lastKnownPageUrl != it) {
-                        previewGeneration += 1
-                        pendingPreviewGeneration = null
-                        completedPreviewGeneration = null
+                url?.let { reported ->
+                    // A blank report must never un-know the tab's real
+                    // page (see geckoKnownPageUrlAfterReport): when the
+                    // report is ignored, none of the URL state moves.
+                    val effective = geckoKnownPageUrlAfterReport(
+                        lastKnownPageUrl, reported, explicitBlankLoad
+                    )
+                    if (effective == reported) {
+                        if (lastKnownPageUrl != reported) {
+                            previewGeneration += 1
+                            pendingPreviewGeneration = null
+                            completedPreviewGeneration = null
+                        }
+                        lastKnownPageUrl = reported
+                        navigationTracker.updateCurrentUrl(reported)
+                        onUrlChanged(reported)
                     }
-                    lastKnownPageUrl = it
-                    navigationTracker.updateCurrentUrl(it)
-                    onUrlChanged(it)
+                    if (reported.isBlank() || reported == "about:blank") {
+                        explicitBlankLoad = false
+                    }
                 }
             }
 
@@ -485,15 +533,23 @@ internal class GeckoBrowserTabSession(
                 updateActiveState()
                 val retryUrl = pendingSafeRetryUrl?.takeIf { it == url }
                 pendingSafeRetryUrl = null
-                val navigation = navigationTracker.begin(url, retryUrl)
-                lastKnownPageUrl = url
-                latestConnectionSecurityInfo = ConnectionSecurityPolicy.checking(url)
+                // A blank page start from a reopened/restored session must
+                // not blank the tab either (see
+                // geckoKnownPageUrlAfterReport): the start is treated as a
+                // re-display of the page the tab is already known to be on.
+                val effectiveUrl = geckoKnownPageUrlAfterReport(
+                    lastKnownPageUrl, url, explicitBlankLoad
+                )
+                if (url.isBlank() || url == "about:blank") explicitBlankLoad = false
+                val navigation = navigationTracker.begin(effectiveUrl, retryUrl)
+                lastKnownPageUrl = effectiveUrl
+                latestConnectionSecurityInfo = ConnectionSecurityPolicy.checking(effectiveUrl)
                 onConnectionSecurityChanged(latestConnectionSecurityInfo)
                 trackersBlockedCount = 0
                 onTrackersBlockedChanged(0)
-                onNavigationStarted(url, navigation.generation)
+                onNavigationStarted(effectiveUrl, navigation.generation)
                 onProgressChanged(0, navigation.generation)
-                onUrlChanged(url)
+                onUrlChanged(effectiveUrl)
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
@@ -724,6 +780,7 @@ internal class GeckoBrowserTabSession(
     }
     override fun loadUrl(url: String) {
         if (destroyed) return
+        explicitBlankLoad = url.isBlank() || url == "about:blank"
         pendingAutoRetryGeneration = null
         try {
             pendingSafeRetryUrl = geckoSafeRetryUrl("GET", url)
