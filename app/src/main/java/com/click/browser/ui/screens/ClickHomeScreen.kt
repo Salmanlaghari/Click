@@ -2864,7 +2864,7 @@ fun CompactBrowseBar(
                         ) {
                             Icon(
                                 Icons.Default.Shield,
-                                contentDescription = "${ConnectionSecurityPolicy.title(securityStatus)} — tap for site settings",
+                                contentDescription = "${ConnectionSecurityPolicy.title(securityStatus)} — tap for site information",
                                 tint = securityTint,
                                 modifier = Modifier.size(17.dp)
                             )

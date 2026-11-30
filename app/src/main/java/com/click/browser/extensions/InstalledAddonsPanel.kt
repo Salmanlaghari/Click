@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,20 +21,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -44,12 +48,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -89,6 +95,10 @@ internal data class InstalledAddonPanelItem(
             enabled -> "Enabled"
             else -> "Disabled"
         }
+
+    /** Actually usable right now: switched on and not held back by policy. */
+    val isWorking: Boolean
+        get() = enabled && policyBlockers.isEmpty()
 
     val canOpenAction: Boolean
         get() = enabled && policyBlockers.isEmpty() && toolbarAction != null
@@ -176,6 +186,18 @@ internal fun addonPanelBlocks(
     return blocks
 }
 
+/**
+ * Header status for the panel: every installed add-on working, or how many
+ * still need attention (off or policy-blocked). Null when there is nothing
+ * installed to judge.
+ */
+internal fun addonPanelWorkingSummary(addOns: List<InstalledAddonPanelItem>): String? {
+    if (addOns.isEmpty()) return null
+    val needingAttention = addOns.count { !it.isWorking }
+    return if (needingAttention == 0) "All working"
+    else "$needingAttention need${if (needingAttention == 1) "s" else ""} attention"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InstalledAddonsPanel(
@@ -188,16 +210,22 @@ internal fun InstalledAddonsPanel(
     onOpenOptions: (String) -> Unit,
     onToggleEnabled: (String, Boolean) -> Unit = { _, _ -> },
     onOpenStore: () -> Unit,
+    onOpenManager: () -> Unit = {},
     currentTabUsesGecko: Boolean,
     currentPageSupportsActions: Boolean,
     onDismiss: () -> Unit
 ) {
+    // Click Premium dark (Prince's design lock, 2026-11-30, extensions
+    // Option A): the panel always wears the premium identity — deep navy
+    // sheet, gold accents, status dots that tell the truth about whether
+    // each add-on is actually working.
+    val palette = PremiumPanelPalette
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        containerColor = MaterialTheme.colorScheme.surface
+        dragHandle = { BottomSheetDefaults.DragHandle(color = palette.Handle) },
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = palette.SheetBackground
     ) {
         Column(
             modifier = Modifier
@@ -215,35 +243,80 @@ internal fun InstalledAddonsPanel(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Installed add-ons", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(palette.Gold, palette.GoldDeep)
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Extension,
+                        contentDescription = null,
+                        tint = palette.SheetBackground,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(
-                        "Click GeckoView runtime · regular tabs only",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "Extensions",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = palette.TextPrimary
+                    )
+                    Text(
+                        if (isLoading) "Checking installed add-ons…"
+                        else "${addOns.size} installed · tap to open",
+                        color = palette.TextMuted,
                         fontSize = 12.sp
                     )
                 }
+                addonPanelWorkingSummary(addOns)?.let { summary ->
+                    val allWorking = addOns.all { it.isWorking }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.CardBackground)
+                            .border(1.dp, palette.CardBorder, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            summary,
+                            color = if (allWorking) palette.WorkingText else palette.Gold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 IconButton(onClick = onRefresh, enabled = !isLoading) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh installed add-ons")
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Refresh installed add-ons",
+                        tint = palette.TextMuted
+                    )
                 }
             }
 
             Text(
                 ExtensionUiGuidance.enabledDoesNotMeanPopup,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = palette.TextMuted,
                 fontSize = 12.sp
             )
             if (!currentTabUsesGecko) {
                 Text(
                     ExtensionUiGuidance.webViewTabNotice,
-                    color = MaterialTheme.colorScheme.error,
+                    color = palette.Danger,
                     fontSize = 12.sp
                 )
             }
             if (warningMessage != null) {
                 Text(
                     warningMessage,
-                    color = MaterialTheme.colorScheme.error,
+                    color = palette.Danger,
                     fontSize = 12.sp
                 )
             }
@@ -254,17 +327,17 @@ internal fun InstalledAddonsPanel(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(color = palette.Gold)
                 }
                 errorMessage != null -> Text(
                     errorMessage,
-                    color = MaterialTheme.colorScheme.error,
+                    color = palette.Danger,
                     fontSize = 13.sp
                 )
                 addOns.isEmpty() -> Text(
                     "No add-ons are installed yet.",
                     modifier = Modifier.padding(vertical = 12.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = palette.TextMuted
                 )
                 else -> {
                     // Small-icon grid access (Prince, 2026-11-28: extensions
@@ -297,7 +370,7 @@ internal fun InstalledAddonsPanel(
                                         block.title,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = palette.TextMuted,
                                         modifier = Modifier.padding(top = 4.dp)
                                     )
                                     is AddonPanelBlock.TileRow -> Row(
@@ -333,18 +406,69 @@ internal fun InstalledAddonsPanel(
             }
 
             Spacer(modifier = Modifier.height(2.dp))
-            Button(onClick = onOpenStore, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Extension, contentDescription = null)
-                Text("Open Mozilla Add-ons Store", modifier = Modifier.padding(start = 8.dp))
-            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(palette.Divider)
+            )
+            PanelNavRow(
+                icon = { Icon(Icons.Default.Settings, contentDescription = null, tint = palette.TextPrimary, modifier = Modifier.size(20.dp)) },
+                title = "Manage extensions",
+                subtitle = "On / off, options, remove",
+                onClick = onOpenManager
+            )
+            PanelNavRow(
+                icon = { Icon(Icons.Default.Extension, contentDescription = null, tint = palette.TextPrimary, modifier = Modifier.size(20.dp)) },
+                title = "Add more extensions",
+                subtitle = if (FirefoxAmoCatalog.entries.isNotEmpty()) {
+                    "${FirefoxAmoCatalog.entries.size} available in catalogue"
+                } else {
+                    "Mozilla Add-ons catalogue"
+                },
+                onClick = onOpenStore
+            )
         }
+    }
+}
+
+/** One full-width navigation row at the panel's foot (Manage / Add more). */
+@Composable
+private fun PanelNavRow(
+    icon: @Composable () -> Unit,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    val palette = PremiumPanelPalette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon()
+        Column(modifier = Modifier.weight(1f).padding(start = 13.dp)) {
+            Text(title, color = palette.TextPrimary, fontSize = 15.sp)
+            Text(subtitle, color = palette.TextMuted, fontSize = 12.5.sp)
+        }
+        Icon(
+            Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = palette.TextFaint,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
 
 /**
- * One add-on in the small-icon access grid: its icon, a status dot
- * (green enabled, grey disabled, red policy-blocked) and its name.
+ * One add-on in the small-icon access grid: its icon with a status dot
+ * (green working, grey off, red policy-blocked) at the corner and its
+ * name underneath. An add-on that is off renders dimmed, like the locked
+ * mockup (Prince, 2026-11-30).
  */
 @Composable
 private fun AddonGridTile(
@@ -353,19 +477,21 @@ private fun AddonGridTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = PremiumPanelPalette
     val dotColor = when {
-        addOn.policyBlockers.isNotEmpty() -> MaterialTheme.colorScheme.error
-        addOn.enabled -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+        addOn.policyBlockers.isNotEmpty() -> palette.Danger
+        addOn.enabled -> palette.WorkingGreen
+        else -> palette.TextFaint
     }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.CardBackground)
+            .then(
                 if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
+                    Modifier.border(1.5.dp, palette.Gold, RoundedCornerShape(16.dp))
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
+                    Modifier.border(1.dp, palette.CardBorder, RoundedCornerShape(16.dp))
                 }
             )
             .semantics(mergeDescendants = true) {
@@ -379,14 +505,15 @@ private fun AddonGridTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Box {
-            AddonPanelIcon(addOn, size = 36.dp)
+        Box(modifier = Modifier.alpha(if (addOn.isWorking || addOn.policyBlockers.isNotEmpty()) 1f else 0.38f)) {
+            AddonPanelIcon(addOn, size = 44.dp)
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(9.dp)
+                    .align(Alignment.TopEnd)
+                    .size(11.dp)
                     .clip(CircleShape)
                     .background(dotColor)
+                    .border(2.dp, palette.CardBackground, CircleShape)
             )
         }
         Text(
@@ -397,7 +524,7 @@ private fun AddonGridTile(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurface
+            color = if (addOn.enabled) palette.TextPrimary else palette.TextFaint
         )
     }
 }
@@ -415,9 +542,13 @@ private fun AddonDetailCard(
     onOpenOptions: (String) -> Unit,
     onToggleEnabled: (String, Boolean) -> Unit
 ) {
+    val palette = PremiumPanelPalette
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, palette.CardBorder, RoundedCornerShape(16.dp)),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.CardBackground)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -433,26 +564,35 @@ private fun AddonDetailCard(
                         addOn.name,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        color = palette.TextPrimary
                     )
                     Text(
                         "Version ${addOn.version} · ${addOn.statusLabel}",
-                        color = if (addOn.policyBlockers.isNotEmpty()) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (addOn.policyBlockers.isNotEmpty()) palette.Danger
+                        else palette.TextMuted,
                         fontSize = 12.sp
                     )
                 }
                 if (addOn.policyBlockers.isEmpty()) {
                     Switch(
                         checked = addOn.enabled,
-                        onCheckedChange = { enabled -> onToggleEnabled(addOn.id, enabled) }
+                        onCheckedChange = { enabled -> onToggleEnabled(addOn.id, enabled) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = palette.SheetBackground,
+                            checkedTrackColor = palette.Gold,
+                            checkedBorderColor = palette.Gold,
+                            uncheckedThumbColor = palette.TextMuted,
+                            uncheckedTrackColor = palette.CardBorder,
+                            uncheckedBorderColor = palette.CardBorder
+                        )
                     )
                 }
             }
             addOn.description?.takeIf(String::isNotBlank)?.let { description ->
                 Text(
                     description,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = palette.TextMuted,
                     fontSize = 12.sp,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
@@ -461,13 +601,13 @@ private fun AddonDetailCard(
             if (addOn.policyBlockers.isNotEmpty()) {
                 Text(
                     addOn.policyBlockers.joinToString(),
-                    color = MaterialTheme.colorScheme.error,
+                    color = palette.Danger,
                     fontSize = 11.sp
                 )
             } else if (!addOn.enabled) {
                 Text(
                     "Enable this add-on before opening its action or settings.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = palette.TextMuted,
                     fontSize = 12.sp
                 )
             } else {
@@ -480,25 +620,25 @@ private fun AddonDetailCard(
                         } else {
                             "A toolbar action is available. If it declares a popup, it opens here; otherwise it may run in the background."
                         },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.TextMuted,
                         fontSize = 11.sp
                     )
                 } else if (addOn.optionsPageUrl != null) {
                     Text(
                         "No toolbar action is available on this tab; you can still open the add-on's options.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.TextMuted,
                         fontSize = 11.sp
                     )
                 } else if (addOn.hasDeclaredOptionsPage) {
                     Text(
                         "Options were not opened because the page could not be verified as belonging to this add-on.",
-                        color = MaterialTheme.colorScheme.error,
+                        color = palette.Danger,
                         fontSize = 11.sp
                     )
                 } else if (addOn.hasNoSeparateWindow) {
                     Text(
                         ExtensionUiGuidance.noActionOrOptions,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.TextMuted,
                         fontSize = 11.sp
                     )
                 }
@@ -509,17 +649,25 @@ private fun AddonDetailCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (addOn.canOpenAction && currentPageSupportsActions) {
-                            OutlinedButton(
+                            Button(
                                 onClick = { onOpenAction(addOn.id) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.Gold,
+                                    contentColor = palette.SheetBackground
+                                )
                             ) {
-                                Text("Open action", maxLines = 1)
+                                Text("Open action", maxLines = 1, fontWeight = FontWeight.Bold)
                             }
                         }
                         if (addOn.canOpenOptions) {
                             OutlinedButton(
                                 onClick = { onOpenOptions(addOn.id) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = palette.Gold
+                                ),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, palette.Gold)
                             ) {
                                 Text("Options", maxLines = 1)
                             }
@@ -534,7 +682,7 @@ private fun AddonDetailCard(
 /**
  * The add-on's own icon. Pre-installed add-ons bundle their manifest icon
  * PNG inside the APK assets, so it renders with no network and no store
- * round-trip; anything without a bundled icon gets the generic glyph.
+ * round-trip; anything without a bundled icon gets a letter avatar.
  */
 @Composable
 private fun AddonPanelIcon(addOn: InstalledAddonPanelItem, size: Dp = 30.dp) {
@@ -556,7 +704,9 @@ private fun AddonPanelIcon(addOn: InstalledAddonPanelItem, size: Dp = 30.dp) {
         Image(
             bitmap = loaded.asImageBitmap(),
             contentDescription = addOn.name,
-            modifier = Modifier.size(size)
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(size * 0.27f))
         )
     } else {
         // No bundled icon asset (add-ons installed from the store): a
@@ -565,13 +715,14 @@ private fun AddonPanelIcon(addOn: InstalledAddonPanelItem, size: Dp = 30.dp) {
         // 29 Nov 2026: the extension list must show extension icons).
         val palette = listOf(
             Color(0xFF2563EB), Color(0xFF7C3AED), Color(0xFF059669),
-            Color(0xFFD97706), Color(0xFFDC2626), Color(0xFF0891B2)
+            Color(0xFFD97706), Color(0xFFDC2626), Color(0xFF0891B2),
+            Color(0xFF0E7C86), Color(0xFF2E7D32)
         )
         val avatarColor = palette[addOn.name.hashCode().mod(palette.size)]
         Box(
             modifier = Modifier
                 .size(size)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(size * 0.27f))
                 .background(avatarColor),
             contentAlignment = Alignment.Center
         ) {

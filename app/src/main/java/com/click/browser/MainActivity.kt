@@ -190,6 +190,8 @@ class TabItem(
 
     var url by mutableStateOf(url)
     var connectionSecurity by mutableStateOf(ConnectionSecurityPolicy.unknown(url))
+    /** Trackers/content blocked on this tab's current page (Gecko tabs; reset per navigation). */
+    var trackersBlocked by mutableStateOf(0)
     var title by mutableStateOf(title)
     var isIncognito by mutableStateOf(isIncognito)
     /** Private-tab website microphone choices are memory-only and disappear with this tab. */
@@ -2380,6 +2382,7 @@ class MainActivity : FragmentActivity() {
             var pendingGeckoSwitchTabId by remember { mutableStateOf<String?>(null) }
             var pendingInstalledExtensionName by remember { mutableStateOf<String?>(null) }
             var showInstalledAddonsPanel by remember { mutableStateOf(false) }
+            var showSiteInfoPanel by remember { mutableStateOf(false) }
             var installedAddonPanelItems by remember { mutableStateOf<List<InstalledAddonPanelItem>>(emptyList()) }
             var installedAddonPanelLoading by remember { mutableStateOf(false) }
             var installedAddonPanelError by remember { mutableStateOf<String?>(null) }
@@ -4005,6 +4008,21 @@ class MainActivity : FragmentActivity() {
                     .putExtra(ExtensionBrowserActivity.EXTRA_SHOW_MANAGER, false)
                 extensionStoreLauncher.launch(intent)
             }
+            fun openExtensionManager(tab: TabItem) {
+                if (tab.isIncognito) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Extensions are unavailable in Private tabs. Open a regular tab.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return
+                }
+                val intent = Intent(this@MainActivity, ExtensionBrowserActivity::class.java)
+                    .putExtra(ExtensionBrowserActivity.EXTRA_START_URL, com.click.browser.extensions.FirefoxAmoCatalog.ANDROID_STORE_URL)
+                    .putExtra(ExtensionBrowserActivity.EXTRA_RETURN_TAB_ID, tab.id)
+                    .putExtra(ExtensionBrowserActivity.EXTRA_SHOW_MANAGER, true)
+                extensionStoreLauncher.launch(intent)
+            }
             fun clearGeckoSiteData(host: String) {
                 val normalizedHost = host.trim().lowercase().trimEnd('.')
                 if (normalizedHost.isBlank() || clearSiteDataInProgress) return
@@ -5524,7 +5542,7 @@ class MainActivity : FragmentActivity() {
                                                         activeTabIndex = tabs.lastIndex
                                                     },
                                                     onMenuClick = { showBrowserMenu = true },
-                                                    onSiteSettingsClick = { showSiteSettings = true },
+                                                    onSiteSettingsClick = { showSiteInfoPanel = true },
                                                     onSettingsClick = { showSettings = true },
                                                     // 2026 style: sidebar (drawer) accessible from top bar.
                                                     onDrawerClick = { scope.launch { drawerState.open() } },
@@ -5948,6 +5966,14 @@ class MainActivity : FragmentActivity() {
                                                                 val update = {
                                                                     tabs.firstOrNull { it.id == tabId }
                                                                         ?.connectionSecurity = info
+                                                                }
+                                                                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) update()
+                                                                else runOnUiThread { update() }
+                                                            },
+                                                            onTrackersBlockedChanged = { count ->
+                                                                val update = {
+                                                                    tabs.firstOrNull { it.id == tabId }
+                                                                        ?.trackersBlocked = count
                                                                 }
                                                                 if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) update()
                                                                 else runOnUiThread { update() }
@@ -8210,12 +8236,51 @@ class MainActivity : FragmentActivity() {
                                         showInstalledAddonsPanel = false
                                         openExtensionStore(tab)
                                     },
+                                    onOpenManager = {
+                                        val tab = currentTab
+                                        showInstalledAddonsPanel = false
+                                        openExtensionManager(tab)
+                                    },
                                     currentTabUsesGecko = currentTab.engine == BrowserTabEngine.GECKOVIEW,
                                     currentPageSupportsActions = com.click.browser.extensions.supportsNormalTabExtensionActions(currentTab.url),
                                     onDismiss = { showInstalledAddonsPanel = false }
                                 )
                             }
 
+                            if (showSiteInfoPanel) {
+                                val siteHost = try {
+                                    android.net.Uri.parse(currentTab.url).host?.lowercase().orEmpty()
+                                } catch (_: Exception) { "" }
+                                if (siteHost.isBlank()) {
+                                    showSiteInfoPanel = false
+                                } else {
+                                    com.click.browser.ui.screens.SiteInfoPanel(
+                                        host = siteHost,
+                                        securityInfo = ConnectionSecurityPolicy.forPage(
+                                            currentTab.url, currentTab.connectionSecurity
+                                        ),
+                                        trackersBlocked = currentTab.trackersBlocked,
+                                        protectionOn = com.click.browser.engine.ProtectionRuntime.current.level !=
+                                            com.click.browser.engine.ProtectionPolicy.LEVEL_OFF,
+                                        protectionLevelLabel = com.click.browser.engine.ProtectionPolicy.levelLabel(
+                                            com.click.browser.engine.ProtectionRuntime.current.level
+                                        ),
+                                        onClearSiteData = {
+                                            showSiteInfoPanel = false
+                                            clearGeckoSiteData(siteHost)
+                                        },
+                                        onOpenSiteSettings = {
+                                            showSiteInfoPanel = false
+                                            showSiteSettings = true
+                                        },
+                                        onOpenPrivacyGuards = {
+                                            showSiteInfoPanel = false
+                                            showPrivacyGuards = true
+                                        },
+                                        onDismiss = { showSiteInfoPanel = false }
+                                    )
+                                }
+                            }
                             val extensionPopup = geckoTabPopupState.value
                             if (currentTab.engine == BrowserTabEngine.GECKOVIEW &&
                                 !currentTab.isIncognito && extensionPopup?.ownerTabId == currentTab.id
