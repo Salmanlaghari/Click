@@ -129,6 +129,8 @@ internal class GeckoBrowserTabSession(
     private val onUrlChanged: (String) -> Unit,
     private val onConnectionSecurityChanged: (ConnectionSecurityInfo) -> Unit,
     private val onTrackersBlockedChanged: (Int) -> Unit = {},
+    private val onSiteTrackingProtectionChanged:
+        (GeckoSession.PermissionDelegate.ContentPermission) -> Unit = {},
     private val onTitleChanged: (String) -> Unit,
     private val onProgressChanged: (Int, Long) -> Unit,
     private val onNavigationStarted: (String, Long) -> Unit,
@@ -298,6 +300,18 @@ internal class GeckoBrowserTabSession(
                 perms: List<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean
             ) {
+                // GeckoView delivers a PERMISSION_TRACKING content permission
+                // with every page load; its value is the site's real
+                // tracking-protection exception state (VALUE_ALLOW = this
+                // site may track = protection off for this site). This is
+                // the same object StorageController.setPermission flips, so
+                // the site-info panel's toggle is backed by the engine's own
+                // record — never by a UI-only flag.
+                perms.firstOrNull {
+                    it.permission == GeckoSession.PermissionDelegate.PERMISSION_TRACKING
+                }?.let { trackingPermission ->
+                    onSiteTrackingProtectionChanged(trackingPermission)
+                }
                 url?.let {
                     if (lastKnownPageUrl != it) {
                         previewGeneration += 1

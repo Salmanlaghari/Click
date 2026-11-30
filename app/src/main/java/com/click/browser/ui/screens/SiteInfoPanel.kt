@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Shield
@@ -27,6 +26,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -67,7 +68,9 @@ internal fun certificateIssuerShortName(issuer: String?): String? {
  * request, 2026-11-30, with the locked "Click Premium dark" Option C
  * design): who this site is, whether the connection is really secure and
  * who verified its certificate, how much tracking protection blocked on
- * this page, and a per-site data clear. Every number shown comes from the
+ * this page, a real per-site tracking-protection toggle (GeckoView's own
+ * PERMISSION_TRACKING permission, flipped through StorageController), and
+ * a per-site data clear. Every number shown comes from the
  * engine — the tracker count is GeckoView's own content-blocking tally
  * for the current page, never an estimate.
  */
@@ -79,6 +82,8 @@ fun SiteInfoPanel(
     trackersBlocked: Int,
     protectionOn: Boolean,
     protectionLevelLabel: String,
+    siteProtectionEnabled: Boolean,
+    onToggleSiteProtection: (Boolean) -> Unit,
     onClearSiteData: () -> Unit,
     onOpenSiteSettings: () -> Unit,
     onOpenPrivacyGuards: () -> Unit,
@@ -180,11 +185,20 @@ fun SiteInfoPanel(
                 )
             }
 
+            // Real per-site toggle: it flips the PERMISSION_TRACKING content
+            // permission GeckoView itself stores for this site (VALUE_ALLOW
+            // grants the site a tracking exception; VALUE_DENY restores
+            // protection) and reloads the page. When protection is off
+            // globally the switch cannot invent it, so it stays disabled
+            // and the row leads to Privacy Guards instead.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onOpenPrivacyGuards)
+                    .then(
+                        if (!protectionOn) Modifier.clickable(onClick = onOpenPrivacyGuards)
+                        else Modifier
+                    )
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -197,17 +211,28 @@ fun SiteInfoPanel(
                 Column(modifier = Modifier.weight(1f).padding(start = 13.dp)) {
                     Text("Tracking Protection", color = palette.TextPrimary, fontSize = 15.sp)
                     Text(
-                        if (protectionOn) "On for this site · $protectionLevelLabel"
-                        else "Off · tap to open Privacy Guards",
+                        when {
+                            !protectionOn ->
+                                "Off globally · $protectionLevelLabel — tap to open Privacy Guards"
+                            siteProtectionEnabled -> "On for this site · $protectionLevelLabel"
+                            else -> "Off for this site · $protectionLevelLabel"
+                        },
                         color = palette.TextMuted,
                         fontSize = 12.5.sp
                     )
                 }
-                Icon(
-                    Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = palette.TextFaint,
-                    modifier = Modifier.size(20.dp)
+                Switch(
+                    checked = protectionOn && siteProtectionEnabled,
+                    onCheckedChange = onToggleSiteProtection,
+                    enabled = protectionOn,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = palette.SheetBackground,
+                        checkedTrackColor = palette.Gold,
+                        checkedBorderColor = palette.Gold,
+                        uncheckedThumbColor = palette.TextMuted,
+                        uncheckedTrackColor = palette.CardBorder,
+                        uncheckedBorderColor = palette.CardBorder
+                    )
                 )
             }
 

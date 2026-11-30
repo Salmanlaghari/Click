@@ -192,6 +192,10 @@ class TabItem(
     var connectionSecurity by mutableStateOf(ConnectionSecurityPolicy.unknown(url))
     /** Trackers/content blocked on this tab's current page (Gecko tabs; reset per navigation). */
     var trackersBlocked by mutableStateOf(0)
+    /** The PERMISSION_TRACKING permission Gecko last reported for this tab's page. */
+    var siteTrackingPermission: org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission? = null
+    /** True when this tab's site has a tracking-protection exception (protection off for the site). */
+    var trackingProtectionException by mutableStateOf(false)
     var title by mutableStateOf(title)
     var isIncognito by mutableStateOf(isIncognito)
     /** Private-tab website microphone choices are memory-only and disappear with this tab. */
@@ -3993,6 +3997,43 @@ class MainActivity : FragmentActivity() {
                 showFeatureMenu = false
             }
 
+            fun setSiteTrackingProtection(tab: TabItem, enabled: Boolean) {
+                val permission = tab.siteTrackingPermission
+                if (permission == null) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "This site's tracking-protection state is not available yet. Let the page finish loading, then try again.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return
+                }
+                val newValue = if (enabled) {
+                    org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                } else {
+                    org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                }
+                try {
+                    val storageController =
+                        ExtensionBrowserRuntime.get(applicationContext).storageController
+                    if (tab.isIncognito) {
+                        storageController.setPrivateBrowsingPermanentPermission(permission, newValue)
+                    } else {
+                        storageController.setPermission(permission, newValue)
+                    }
+                    tab.trackingProtectionException = !enabled
+                    // The permission is evaluated at load time; reload so the
+                    // change applies to the page on screen. The reload's
+                    // onLocationChange re-delivers the permission, confirming
+                    // the state from Gecko's own record.
+                    if (tab === currentTab) reloadCurrentTab()
+                } catch (error: Exception) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Could not change tracking protection for this site: ${error.message ?: "GeckoView error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
             fun openExtensionStore(tab: TabItem) {
                 if (tab.isIncognito) {
                     Toast.makeText(
@@ -5974,6 +6015,19 @@ class MainActivity : FragmentActivity() {
                                                                 val update = {
                                                                     tabs.firstOrNull { it.id == tabId }
                                                                         ?.trackersBlocked = count
+                                                                }
+                                                                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) update()
+                                                                else runOnUiThread { update() }
+                                                            },
+                                                            onSiteTrackingProtectionChanged = { permission ->
+                                                                val update = {
+                                                                    tabs.firstOrNull { it.id == tabId }?.let { tab ->
+                                                                        tab.siteTrackingPermission = permission
+                                                                        tab.trackingProtectionException =
+                                                                            permission.value ==
+                                                                            org.mozilla.geckoview.GeckoSession.PermissionDelegate
+                                                                                .ContentPermission.VALUE_ALLOW
+                                                                    }
                                                                 }
                                                                 if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) update()
                                                                 else runOnUiThread { update() }
@@ -8265,6 +8319,10 @@ class MainActivity : FragmentActivity() {
                                         protectionLevelLabel = com.click.browser.engine.ProtectionPolicy.levelLabel(
                                             com.click.browser.engine.ProtectionRuntime.current.level
                                         ),
+                                        siteProtectionEnabled = !currentTab.trackingProtectionException,
+                                        onToggleSiteProtection = { enabled ->
+                                            setSiteTrackingProtection(currentTab, enabled)
+                                        },
                                         onClearSiteData = {
                                             showSiteInfoPanel = false
                                             clearGeckoSiteData(siteHost)
