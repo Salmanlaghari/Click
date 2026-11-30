@@ -4024,8 +4024,10 @@ class MainActivity : FragmentActivity() {
                     // The permission is evaluated at load time; reload so the
                     // change applies to the page on screen. The reload's
                     // onLocationChange re-delivers the permission, confirming
-                    // the state from Gecko's own record.
-                    if (tab === currentTab) reloadCurrentTab()
+                    // the state from Gecko's own record. (Session reload
+                    // directly: the reloadCurrentTab helper lives in the top
+                    // bar's narrower scope and is not visible from here.)
+                    tab.browserSession?.reload()
                 } catch (error: Exception) {
                     Toast.makeText(
                         this@MainActivity,
