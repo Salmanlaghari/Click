@@ -4573,6 +4573,33 @@ class MainActivity : FragmentActivity() {
                 currentTab.hasCommittedContent,
                 devToolsTab
             ) {
+                // B2 Gecko target exemption (fix, 30 Nov 2026): when the
+                // panel is inspecting a Gecko tab, the bridge path owns the
+                // panel state — this legacy WebView capture effect must not
+                // invalidate the bridge session, clear its results, or close
+                // the sheet. Before this exemption it did all three on every
+                // Gecko open, so DevTools on Gecko tabs never actually
+                // opened and only the "not connected to GeckoView" toast
+                // showed (Prince's device report). The Gecko path gets the
+                // same per-tab auto-refresh the WebView branch performs
+                // below; if its target session is gone (tab switch, mode
+                // change) the panel closes cleanly instead.
+                if (devToolsTargetIsGecko) {
+                    val targetAlive = showDevToolsSheet &&
+                        DevToolsAvailabilityPolicy.canCaptureGecko(activeMode, currentTab.engine) &&
+                        currentGeckoDevToolsSession() != null &&
+                        currentGeckoDevToolsSession() === devToolsTargetGeckoSession
+                    if (!targetAlive) {
+                        if (showDevToolsSheet) closeDevToolsPanel()
+                    } else {
+                        when (devToolsTab) {
+                            0 -> refreshDevToolsPageSnapshot()
+                            3 -> refreshDevToolsSources()
+                            4 -> refreshDevToolsDeviceInfo()
+                        }
+                    }
+                    return@LaunchedEffect
+                }
                 invalidateDevToolsSession()
                 devToolsConsoleMessagesConsent = false
                 val webView = currentTab.webView
