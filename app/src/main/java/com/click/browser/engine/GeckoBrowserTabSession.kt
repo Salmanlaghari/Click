@@ -8,6 +8,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.Autocomplete
 import org.mozilla.geckoview.BasicSelectionActionDelegate
 import org.mozilla.geckoview.GeckoResult
@@ -127,6 +128,9 @@ internal class GeckoBrowserTabSession(
     private val onNewSession: (String, GeckoSession) -> GeckoResult<GeckoSession>?,
     private val onUrlChanged: (String) -> Unit,
     private val onConnectionSecurityChanged: (ConnectionSecurityInfo) -> Unit,
+    private val onTrackersBlockedChanged: (Int) -> Unit = {},
+    private val onSiteTrackingProtectionChanged:
+        (GeckoSession.PermissionDelegate.ContentPermission) -> Unit = {},
     private val onTitleChanged: (String) -> Unit,
     private val onProgressChanged: (Int, Long) -> Unit,
     private val onNavigationStarted: (String, Long) -> Unit,
@@ -187,6 +191,11 @@ internal class GeckoBrowserTabSession(
     private var devToolsDelegateAttached = false
     @Volatile private var lastKnownPageUrl: String = initialUrl.ifBlank { "about:blank" }
     @Volatile private var latestConnectionSecurityInfo = ConnectionSecurityPolicy.unknown(initialUrl)
+
+    /** Blocked-content count for the page currently loading/loaded in this
+     *  session; reset at every main navigation so it is always this page's
+     *  number (feeds the site-info panel's "Trackers blocked" chip). */
+    @Volatile private var trackersBlockedCount = 0
     @Volatile private var latestSessionState: String? = initialSessionState
     @Volatile private var rendererRecoveryRequired = false
     @Volatile private var rendererRecoveryInProgress = false
@@ -291,6 +300,18 @@ internal class GeckoBrowserTabSession(
                 perms: List<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean
             ) {
+                // GeckoView delivers a PERMISSION_TRACKING content permission
+                // with every page load; its value is the site's real
+                // tracking-protection exception state (VALUE_ALLOW = this
+                // site may track = protection off for this site). This is
+                // the same object StorageController.setPermission flips, so
+                // the site-info panel's toggle is backed by the engine's own
+                // record — never by a UI-only flag.
+                perms.firstOrNull {
+                    it.permission == GeckoSession.PermissionDelegate.PERMISSION_TRACKING
+                }?.let { trackingPermission ->
+                    onSiteTrackingProtectionChanged(trackingPermission)
+                }
                 url?.let {
                     if (lastKnownPageUrl != it) {
                         previewGeneration += 1
@@ -468,6 +489,8 @@ internal class GeckoBrowserTabSession(
                 lastKnownPageUrl = url
                 latestConnectionSecurityInfo = ConnectionSecurityPolicy.checking(url)
                 onConnectionSecurityChanged(latestConnectionSecurityInfo)
+                trackersBlockedCount = 0
+                onTrackersBlockedChanged(0)
                 onNavigationStarted(url, navigation.generation)
                 onProgressChanged(0, navigation.generation)
                 onUrlChanged(url)
@@ -527,6 +550,25 @@ internal class GeckoBrowserTabSession(
             override fun onProgressChange(session: GeckoSession, progress: Int) {
                 val generation = navigationTracker.progressGeneration() ?: return
                 onProgressChanged(progress.coerceIn(0, 100), generation)
+            }
+        })
+        session.setContentBlockingDelegate(object : ContentBlocking.Delegate {
+            override fun onContentBlocked(session: GeckoSession, event: ContentBlocking.BlockEvent) {
+                // Count only genuine tracker categories (ads, analytics,
+                // social, content trackers). This delegate also reports
+                // fingerprinting and cryptomining blocks — protection doing
+                // its job, but not "trackers" — so they stay out of the
+                // site-info panel's "Trackers blocked" number and the count
+                // never overstates what its label claims (Kilo SUGGESTION,
+                // PR #280).
+                val trackerCategories = ContentBlocking.AntiTracking.AD or
+                    ContentBlocking.AntiTracking.ANALYTIC or
+                    ContentBlocking.AntiTracking.SOCIAL or
+                    ContentBlocking.AntiTracking.CONTENT
+                if (event.antiTrackingCategory and trackerCategories != 0) {
+                    trackersBlockedCount += 1
+                    onTrackersBlockedChanged(trackersBlockedCount)
+                }
             }
         })
         session.setContentDelegate(object : GeckoSession.ContentDelegate {

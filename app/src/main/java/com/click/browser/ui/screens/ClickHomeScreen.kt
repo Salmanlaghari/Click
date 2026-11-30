@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -143,6 +144,8 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.edit
 import com.click.browser.BuildConfig
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import com.click.browser.data.Bookmark
 import com.click.browser.data.HistoryItem
@@ -2629,7 +2632,15 @@ fun CompactBrowseBar(
     onExtensionActionClick: (String) -> Unit = {},
     onSearchEngineClick: () -> Unit = {},
     historyItems: List<HistoryItem> = emptyList(),
-    remoteSuggestionsEnabled: Boolean = true
+    remoteSuggestionsEnabled: Boolean = true,
+    // Clean display label for internal pages whose raw URL is noise (an
+    // extension page's moz-extension://… URL): the caller passes the
+    // extension's name and the bar shows it instead (Prince, 30 Nov 2026).
+    pageLabel: String? = null,
+    // Bottom-bar Search button: the caller bumps this counter to pull
+    // focus into the address field; the bar consumes it exactly once.
+    focusRequest: Int = 0,
+    onFocusRequestConsumed: () -> Unit = {}
 ) {
     // Display/edit split (1.8.7 overhaul, A-list #3): while the bar is not
     // focused it shows the short display form of the current URL (site name
@@ -2637,12 +2648,25 @@ fun CompactBrowseBar(
     // editText only lives while the bar is focused.
     var editText by remember { mutableStateOf("") }
     var barFocused by remember { mutableStateOf(false) }
-    val textInput = if (barFocused) editText else displayUrlForBar(currentUrl)
+    val textInput = if (barFocused) editText else (pageLabel ?: displayUrlForBar(currentUrl))
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val onBarFocusChange: (androidx.compose.ui.focus.FocusState) -> Unit = { focusState ->
-        if (focusState.isFocused && !barFocused) editText = currentUrl
+        if (focusState.isFocused && !barFocused) {
+            // Extension pages have no editable URL worth showing: start
+            // empty so the user can type a fresh search/address instead of
+            // being handed the raw moz-extension:// string.
+            editText = if (currentUrl.startsWith("moz-extension://")) "" else currentUrl
+        }
         barFocused = focusState.isFocused
+    }
+    // Bottom-bar Search focus pull (see focusRequest in the signature).
+    val addressBarFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(focusRequest) {
+        if (focusRequest > 0 && currentUrl.isNotBlank()) {
+            addressBarFocusRequester.requestFocus()
+            onFocusRequestConsumed()
+        }
     }
     // Suggestions show only while the user is actually editing the bar.
     val editingBar = barFocused && editText.isNotBlank()
@@ -2831,43 +2855,38 @@ fun CompactBrowseBar(
                             .padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onBack, enabled = canGoBack, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = if (canGoBack) theme.onSurface else theme.onSurface.copy(alpha = 0.34f),
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                        IconButton(onClick = onForward, enabled = canGoForward, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = "Forward",
-                                tint = if (canGoForward) theme.onSurface else theme.onSurface.copy(alpha = 0.34f),
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                        // Home sits in the left cluster with Back/Forward
-                        // (Prince, 15 Nov 2026) — the pill's text field flexes
-                        // to make room, so compact widths keep every control.
-                        IconButton(onClick = onHomeClick, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                Icons.Default.Home,
-                                contentDescription = "Home",
-                                tint = theme.onSurface,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = onSiteSettingsClick,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Shield,
-                                contentDescription = "${ConnectionSecurityPolicy.title(securityStatus)} — tap for site settings",
-                                tint = securityTint,
-                                modifier = Modifier.size(17.dp)
-                            )
+                        // Clean pill (Prince, 30 Nov 2026, Mises-style): ONE
+                        // leading identity icon and nothing else around the
+                        // text. Back/Forward/Home/Tabs/Menu/Extensions moved
+                        // out — Back is the system gesture/button, the rest
+                        // live in the browsing bottom bar. The leading icon
+                        // is the connection shield on web pages (tap = site
+                        // information) and a puzzle piece on extension pages
+                        // (tap = extensions panel).
+                        if (currentUrl.startsWith("moz-extension://")) {
+                            IconButton(
+                                onClick = onAddonsClick,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Extension,
+                                    contentDescription = "Extension page — tap for installed add-ons",
+                                    tint = theme.onSurface.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = onSiteSettingsClick,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Shield,
+                                    contentDescription = "${ConnectionSecurityPolicy.title(securityStatus)} — tap for site information",
+                                    tint = securityTint,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                         androidx.compose.foundation.text.BasicTextField(
                             value = textInput,
@@ -2900,6 +2919,7 @@ fun CompactBrowseBar(
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = 6.dp, vertical = 8.dp)
+                                .focusRequester(addressBarFocusRequester)
                                 .onFocusChanged(onBarFocusChange)
                         )
                         if (barFocused && textInput.isNotEmpty()) {
@@ -2927,58 +2947,11 @@ fun CompactBrowseBar(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        extensionActions.take(2).forEach { action ->
-                            ToolbarExtensionActionButton(
-                                action = action,
-                                theme = theme,
-                                onClick = { onExtensionActionClick(action.extensionId) }
-                            )
-                        }
-                        if (showExtensionButton) {
-                            IconButton(
-                                onClick = onAddonsClick,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Extension,
-                                    contentDescription = "Installed add-ons",
-                                    tint = theme.onSurface,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-                        IconButton(onClick = onTabsClick, modifier = Modifier.size(34.dp)) {
-                            BadgedBox(
-                                badge = {
-                                    Badge(
-                                        containerColor = theme.primary,
-                                        contentColor = Color.White,
-                                        modifier = Modifier.offset(x = 4.dp, y = (-4).dp)
-                                    ) {
-                                        Text(
-                                            tabBadgeText(tabCount),
-                                            fontSize = 8.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            ) {
-                                Icon(
-                                    Icons.Default.Tab,
-                                    contentDescription = "Tabs ($tabCount)",
-                                    tint = theme.onSurface,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-                        IconButton(onClick = onMenuClick, modifier = Modifier.size(34.dp)) {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = "Browser menu",
-                                tint = theme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        // Nothing else trails the text any more: extension
+                        // actions, the add-ons button, tabs and the menu all
+                        // moved to the browsing bottom bar (Prince, 30 Nov
+                        // 2026, Mises-style clean address bar). Reload/Stop
+                        // above stays as the pill's single contextual action.
                     }
                 }
             } else {
@@ -3066,6 +3039,108 @@ fun CompactBrowseBar(
                     theme = theme,
                     suggestions = suggestions,
                     onPick = pickSuggestion
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Browsing bottom bar (Prince, 30 Nov 2026 — Mises-style, supersedes the
+ * 14 Nov full-screen-web rule for bottom chrome): Home · Bookmark · Search ·
+ * Extensions · Tabs · Menu, always visible while a page is open. These are
+ * the controls that used to crowd the address pill; the pill itself is now
+ * just identity icon + address + reload/stop. Every button is wired to a
+ * real action by the caller — Bookmark is a true toggle (filled gold when
+ * the current page is bookmarked).
+ */
+@Composable
+fun MisesBottomBar(
+    theme: ModeTheme,
+    isBookmarked: Boolean,
+    tabCount: Int,
+    onHome: () -> Unit,
+    onBookmark: () -> Unit,
+    onSearch: () -> Unit,
+    onExtensions: () -> Unit,
+    onTabs: () -> Unit,
+    onMenu: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = theme.topBarBg,
+        shadowElevation = 8.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onHome, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    Icons.Default.Home,
+                    contentDescription = "Home",
+                    tint = theme.onTopBar,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            IconButton(onClick = onBookmark, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                    contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark this page",
+                    tint = if (isBookmarked) Color(0xFFFBBF24) else theme.onTopBar,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            IconButton(onClick = onSearch, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = "Search or type URL",
+                    tint = theme.onTopBar,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            IconButton(onClick = onExtensions, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    Icons.Default.Extension,
+                    contentDescription = "Installed add-ons",
+                    tint = theme.onTopBar,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            IconButton(onClick = onTabs, modifier = Modifier.size(44.dp)) {
+                BadgedBox(
+                    badge = {
+                        Badge(
+                            containerColor = theme.primary,
+                            contentColor = Color.White,
+                            modifier = Modifier.offset(x = 6.dp, y = (-6).dp)
+                        ) {
+                            Text(
+                                tabBadgeText(tabCount),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                ) {
+                    Icon(
+                        Icons.Default.Tab,
+                        contentDescription = "Tabs ($tabCount)",
+                        tint = theme.onTopBar,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            IconButton(onClick = onMenu, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = "Browser menu",
+                    tint = theme.onTopBar,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }

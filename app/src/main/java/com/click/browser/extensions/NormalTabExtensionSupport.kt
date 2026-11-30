@@ -216,15 +216,33 @@ internal class NormalTabExtensionRouter(
         tabId: String,
         item: NormalTabExtensionAction,
         currentUrl: String
-    ): NormalTabActionDispatchResult = dispatchNormalTabActionClick(
-        tabId = tabId,
-        attachedTabIds = sessions.keys,
-        isEnabled = canExposeExtensionActions(item.extension) && item.extension.metaData.enabled,
-        isPolicyApproved = effectivePolicyBlockers(item.extension).isEmpty(),
-        isSupportedPage = supportsNormalTabExtensionActions(currentUrl),
-        activateTab = { setSelected(it, true) },
-        clickAction = { item.action.click() }
-    )
+    ): NormalTabActionDispatchResult {
+        // Re-assert this router as the extension's action delegate before
+        // clicking. The extension-level delegate slot is runtime-wide and
+        // singular: the add-ons catalogue activity registers its own
+        // delegate while it is open and clears the slot to null when it
+        // closes, and that dispose lands AFTER MainActivity's onResume
+        // refresh — so after any catalogue visit, Action.click() reached
+        // no delegate at all and an action with a popup silently never
+        // opened (Prince's device reports, 29 Nov + 30 Nov 2026: "Open
+        // action feeling dead" / "click kar raha hoon, nahi ho raha").
+        // Re-registering here makes every click self-healing.
+        sessions[tabId]?.let { session ->
+            runCatching { item.extension.setActionDelegate(this) }
+            runCatching {
+                session.webExtensionController.setActionDelegate(item.extension, this)
+            }
+        }
+        return dispatchNormalTabActionClick(
+            tabId = tabId,
+            attachedTabIds = sessions.keys,
+            isEnabled = canExposeExtensionActions(item.extension) && item.extension.metaData.enabled,
+            isPolicyApproved = effectivePolicyBlockers(item.extension).isEmpty(),
+            isSupportedPage = supportsNormalTabExtensionActions(currentUrl),
+            activateTab = { setSelected(it, true) },
+            clickAction = { item.action.click() }
+        )
+    }
 
     fun detach(tabId: String, session: GeckoSession) {
         setSelected(tabId, false)

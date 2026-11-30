@@ -190,6 +190,12 @@ class TabItem(
 
     var url by mutableStateOf(url)
     var connectionSecurity by mutableStateOf(ConnectionSecurityPolicy.unknown(url))
+    /** Trackers/content blocked on this tab's current page (Gecko tabs; reset per navigation). */
+    var trackersBlocked by mutableStateOf(0)
+    /** The PERMISSION_TRACKING permission Gecko last reported for this tab's page. */
+    var siteTrackingPermission: org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission? = null
+    /** True when this tab's site has a tracking-protection exception (protection off for the site). */
+    var trackingProtectionException by mutableStateOf(false)
     var title by mutableStateOf(title)
     var isIncognito by mutableStateOf(isIncognito)
     /** Private-tab website microphone choices are memory-only and disappear with this tab. */
@@ -2380,11 +2386,12 @@ class MainActivity : FragmentActivity() {
             var pendingGeckoSwitchTabId by remember { mutableStateOf<String?>(null) }
             var pendingInstalledExtensionName by remember { mutableStateOf<String?>(null) }
             var showInstalledAddonsPanel by remember { mutableStateOf(false) }
+            var showSiteInfoPanel by remember { mutableStateOf(false) }
             var installedAddonPanelItems by remember { mutableStateOf<List<InstalledAddonPanelItem>>(emptyList()) }
             var installedAddonPanelLoading by remember { mutableStateOf(false) }
             var installedAddonPanelError by remember { mutableStateOf<String?>(null) }
             var installedAddonPanelWarning by remember { mutableStateOf<String?>(null) }
-            var installedAddonPanelPreinstalledRetried by remember { mutableStateOf(false) }
+            var installedAddonPanelPreinstalledRetries by remember { mutableStateOf(0) }
             var installedAddonPanelRequestId by remember { mutableIntStateOf(0) }
             LaunchedEffect(geckoTabPopupState.value) {
                 if (geckoTabPopupState.value != null) showInstalledAddonsPanel = false
@@ -2438,19 +2445,44 @@ class MainActivity : FragmentActivity() {
                                     val missingPreinstalled = PreinstalledExtensions.entries
                                         .filter { entry -> items.none { it.id == entry.id } }
                                     if (missingPreinstalled.isNotEmpty() &&
-                                        !installedAddonPanelPreinstalledRetried
+                                        installedAddonPanelPreinstalledRetries < 2
                                     ) {
                                         // This callback runs on a GeckoView
                                         // background thread — write Compose
                                         // state on the UI thread like every
                                         // other branch of this function (Kilo
-                                        // suggestion on PR #276).
+                                        // suggestion on PR #276). Capture the
+                                        // retry number synchronously here: the
+                                        // ensureInstalled callback below reads
+                                        // it, and a runOnUiThread increment
+                                        // posted first could still be queued
+                                        // when that callback fires, so the
+                                        // callback would read a stale count
+                                        // (Kilo warning on PR #280).
+                                        val retryNumber = installedAddonPanelPreinstalledRetries + 1
                                         runOnUiThread {
-                                            installedAddonPanelPreinstalledRetried = true
+                                            installedAddonPanelPreinstalledRetries = retryNumber
                                         }
                                         PreinstalledExtensions.ensureInstalled(applicationContext) {
                                             if (requestId == installedAddonPanelRequestId) {
-                                                loadInstalledAddonPanelItems()
+                                                // On a fresh profile Gecko can
+                                                // lag registering a just-installed
+                                                // built-in, so the last retry
+                                                // gives it a beat before the
+                                                // re-list (Prince's device
+                                                // report, 30 Nov 2026: all three
+                                                // built-ins missing after the
+                                                // old single instant retry).
+                                                if (retryNumber >= 2) {
+                                                    android.os.Handler(android.os.Looper.getMainLooper())
+                                                        .postDelayed({
+                                                            if (requestId == installedAddonPanelRequestId) {
+                                                                loadInstalledAddonPanelItems()
+                                                            }
+                                                        }, 1500)
+                                                } else {
+                                                    loadInstalledAddonPanelItems()
+                                                }
                                             }
                                         }
                                     } else {
@@ -2461,7 +2493,18 @@ class MainActivity : FragmentActivity() {
                                                 installedAddonPanelError = null
                                                 installedAddonPanelWarning =
                                                     if (missingPreinstalled.isEmpty()) null
-                                                    else "Click's built-in add-ons (${missingPreinstalled.joinToString { it.displayName }}) couldn't be loaded. Tap refresh to try again."
+                                                    else buildString {
+                                                        append("Click's built-in add-ons (${missingPreinstalled.joinToString { it.displayName }}) couldn't be loaded. Tap refresh to try again.")
+                                                        // GeckoView's actual failure, so a
+                                                        // device screenshot carries the real
+                                                        // cause instead of a generic warning.
+                                                        missingPreinstalled.firstNotNullOfOrNull { entry ->
+                                                            PreinstalledExtensions.lastInstallError(entry.id)
+                                                                ?.let { entry to it }
+                                                        }?.let { (entry, error) ->
+                                                            append("\n${entry.displayName}: $error")
+                                                        }
+                                                    }
                                             }
                                         }
                                     }
@@ -2494,7 +2537,7 @@ class MainActivity : FragmentActivity() {
                 installedAddonPanelLoading = true
                 installedAddonPanelError = null
                 installedAddonPanelWarning = null
-                installedAddonPanelPreinstalledRetried = false
+                installedAddonPanelPreinstalledRetries = 0
                 // The pre-installed extensions must be in the runtime before
                 // the list is read, or a first-ever panel open could miss them.
                 PreinstalledExtensions.ensureInstalled(applicationContext) {
@@ -3990,6 +4033,55 @@ class MainActivity : FragmentActivity() {
                 showFeatureMenu = false
             }
 
+            fun setSiteTrackingProtection(tab: TabItem, enabled: Boolean) {
+                val permission = tab.siteTrackingPermission
+                if (permission == null) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "This site's tracking-protection state is not available yet. Let the page finish loading, then try again.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return
+                }
+                val newValue = if (enabled) {
+                    org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                } else {
+                    org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                }
+                try {
+                    val storageController =
+                        ExtensionBrowserRuntime.get(applicationContext).storageController
+                    if (tab.isIncognito) {
+                        storageController.setPrivateBrowsingPermanentPermission(permission, newValue)
+                    } else {
+                        storageController.setPermission(permission, newValue)
+                    }
+                    tab.trackingProtectionException = !enabled
+                    // The permission is evaluated at load time; reload so the
+                    // change applies to the page on screen. The reload's
+                    // onLocationChange re-delivers the permission, confirming
+                    // the state from Gecko's own record. If this tab is
+                    // showing a navigation-failure page, retry its URL
+                    // instead of a plain reload, like reloadCurrentTab does
+                    // (that helper lives in the top bar's narrower scope and
+                    // is not visible from here; Kilo warning on PR #280).
+                    val navigationFailure = tab.geckoNavigationFailure
+                    if (tab.engine == BrowserTabEngine.GECKOVIEW && navigationFailure != null) {
+                        navigationFailure.retryUrl?.let { retryUrl ->
+                            tab.geckoNavigationFailure = null
+                            tab.browserSession?.loadUrl(retryUrl)
+                        }
+                    } else {
+                        tab.browserSession?.reload()
+                    }
+                } catch (error: Exception) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Could not change tracking protection for this site: ${error.message ?: "GeckoView error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
             fun openExtensionStore(tab: TabItem) {
                 if (tab.isIncognito) {
                     Toast.makeText(
@@ -4003,6 +4095,21 @@ class MainActivity : FragmentActivity() {
                     .putExtra(ExtensionBrowserActivity.EXTRA_START_URL, com.click.browser.extensions.FirefoxAmoCatalog.ANDROID_STORE_URL)
                     .putExtra(ExtensionBrowserActivity.EXTRA_RETURN_TAB_ID, tab.id)
                     .putExtra(ExtensionBrowserActivity.EXTRA_SHOW_MANAGER, false)
+                extensionStoreLauncher.launch(intent)
+            }
+            fun openExtensionManager(tab: TabItem) {
+                if (tab.isIncognito) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Extensions are unavailable in Private tabs. Open a regular tab.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return
+                }
+                val intent = Intent(this@MainActivity, ExtensionBrowserActivity::class.java)
+                    .putExtra(ExtensionBrowserActivity.EXTRA_START_URL, com.click.browser.extensions.FirefoxAmoCatalog.ANDROID_STORE_URL)
+                    .putExtra(ExtensionBrowserActivity.EXTRA_RETURN_TAB_ID, tab.id)
+                    .putExtra(ExtensionBrowserActivity.EXTRA_SHOW_MANAGER, true)
                 extensionStoreLauncher.launch(intent)
             }
             fun clearGeckoSiteData(host: String) {
@@ -4512,6 +4619,33 @@ class MainActivity : FragmentActivity() {
                 currentTab.hasCommittedContent,
                 devToolsTab
             ) {
+                // B2 Gecko target exemption (fix, 30 Nov 2026): when the
+                // panel is inspecting a Gecko tab, the bridge path owns the
+                // panel state — this legacy WebView capture effect must not
+                // invalidate the bridge session, clear its results, or close
+                // the sheet. Before this exemption it did all three on every
+                // Gecko open, so DevTools on Gecko tabs never actually
+                // opened and only the "not connected to GeckoView" toast
+                // showed (Prince's device report). The Gecko path gets the
+                // same per-tab auto-refresh the WebView branch performs
+                // below; if its target session is gone (tab switch, mode
+                // change) the panel closes cleanly instead.
+                if (devToolsTargetIsGecko) {
+                    val targetAlive = showDevToolsSheet &&
+                        DevToolsAvailabilityPolicy.canCaptureGecko(activeMode, currentTab.engine) &&
+                        currentGeckoDevToolsSession() != null &&
+                        currentGeckoDevToolsSession() === devToolsTargetGeckoSession
+                    if (!targetAlive) {
+                        if (showDevToolsSheet) closeDevToolsPanel()
+                    } else {
+                        when (devToolsTab) {
+                            0 -> refreshDevToolsPageSnapshot()
+                            3 -> refreshDevToolsSources()
+                            4 -> refreshDevToolsDeviceInfo()
+                        }
+                    }
+                    return@LaunchedEffect
+                }
                 invalidateDevToolsSession()
                 devToolsConsoleMessagesConsent = false
                 val webView = currentTab.webView
@@ -5329,6 +5463,11 @@ class MainActivity : FragmentActivity() {
                             // reveals on scroll-up (event-driven, battery-safe), thin
                             // page-load progress bar, one-shot theme crossfade.
                             var toolbarVisible by remember { mutableStateOf(true) }
+                            // Browsing bottom bar's Search button bumps this to
+                            // pull focus into the address field (Mises-style
+                            // bottom options, Prince, 30 Nov 2026); the bar
+                            // consumes it back to 0 once focus lands.
+                            var addressBarFocusRequest by remember { mutableStateOf(0) }
                             // Keep page content clear of any bottom chrome; reserve
                             // room for the bottom address bar only while it is shown.
                             // With the browse bottom bar gone, the only bottom
@@ -5524,7 +5663,12 @@ class MainActivity : FragmentActivity() {
                                                         activeTabIndex = tabs.lastIndex
                                                     },
                                                     onMenuClick = { showBrowserMenu = true },
-                                                    onSiteSettingsClick = { showSiteSettings = true },
+                                                    onSiteSettingsClick = {
+                                                        val host = try {
+                                                            android.net.Uri.parse(currentTab.url).host
+                                                        } catch (_: Exception) { null }
+                                                        if (!host.isNullOrBlank()) showSiteInfoPanel = true
+                                                    },
                                                     onSettingsClick = { showSettings = true },
                                                     // 2026 style: sidebar (drawer) accessible from top bar.
                                                     onDrawerClick = { scope.launch { drawerState.open() } },
@@ -5570,7 +5714,15 @@ class MainActivity : FragmentActivity() {
                                                             ).show()
                                                         }
                                                     },
-                                                    onSearchEngineClick = { showSearchEnginePicker = true }
+                                                    onSearchEngineClick = { showSearchEnginePicker = true },
+                                                    // Extension pages show the add-on's name in the
+                                                    // bar instead of the raw moz-extension:// URL.
+                                                    pageLabel = if (currentTab.url.startsWith("moz-extension://")) {
+                                                        currentTab.title.removeSuffix(" Options").trim()
+                                                            .ifBlank { "Extension" }
+                                                    } else null,
+                                                    focusRequest = addressBarFocusRequest,
+                                                    onFocusRequestConsumed = { addressBarFocusRequest = 0 }
                                                 )
                                                 // Thin page-load progress indicator — visible for the
                                                 // entire load like Chrome's bar: a determinate fill once
@@ -5948,6 +6100,27 @@ class MainActivity : FragmentActivity() {
                                                                 val update = {
                                                                     tabs.firstOrNull { it.id == tabId }
                                                                         ?.connectionSecurity = info
+                                                                }
+                                                                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) update()
+                                                                else runOnUiThread { update() }
+                                                            },
+                                                            onTrackersBlockedChanged = { count ->
+                                                                val update = {
+                                                                    tabs.firstOrNull { it.id == tabId }
+                                                                        ?.trackersBlocked = count
+                                                                }
+                                                                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) update()
+                                                                else runOnUiThread { update() }
+                                                            },
+                                                            onSiteTrackingProtectionChanged = { permission ->
+                                                                val update = {
+                                                                    tabs.firstOrNull { it.id == tabId }?.let { tab ->
+                                                                        tab.siteTrackingPermission = permission
+                                                                        tab.trackingProtectionException =
+                                                                            permission.value ==
+                                                                            org.mozilla.geckoview.GeckoSession.PermissionDelegate
+                                                                                .ContentPermission.VALUE_ALLOW
+                                                                    }
                                                                 }
                                                                 if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) update()
                                                                 else runOnUiThread { update() }
@@ -8138,24 +8311,30 @@ class MainActivity : FragmentActivity() {
                                                             Toast.LENGTH_SHORT
                                                         ).show()
                                                     } else {
-                                                        val session = tab.browserSession
-                                                        if (session == null) {
-                                                            Toast.makeText(
-                                                                this@MainActivity,
-                                                                "Open options from an active regular Gecko tab.",
-                                                                Toast.LENGTH_SHORT
-                                                            ).show()
-                                                        } else {
-                                                            showInstalledAddonsPanel = false
-                                                            val optionsTab = TabItem(
-                                                                url = optionsUrl,
-                                                                title = "${metadata?.name.orEmpty().ifBlank { "Add-on" }} Options",
-                                                                initialEngine = BrowserTabEngine.GECKOVIEW
-                                                            )
-                                                            approvedExtensionOptionsBasesByTab[optionsTab.id] = baseUrl
-                                                            tabs.add(optionsTab)
-                                                            activeTabIndex = tabs.lastIndex
-                                                        }
+                                                        // No current-tab session is
+                                                        // required here: everything
+                                                        // needed came from the
+                                                        // runtime-level list above,
+                                                        // and the options page runs
+                                                        // in the NEW tab's own
+                                                        // session. An earlier guard
+                                                        // refused with "Open options
+                                                        // from an active regular
+                                                        // Gecko tab" whenever the
+                                                        // current tab had no live
+                                                        // session attached (e.g.
+                                                        // the home tab) — a dead
+                                                        // end Prince hit on device
+                                                        // (30 Nov 2026).
+                                                        showInstalledAddonsPanel = false
+                                                        val optionsTab = TabItem(
+                                                            url = optionsUrl,
+                                                            title = "${metadata?.name.orEmpty().ifBlank { "Add-on" }} Options",
+                                                            initialEngine = BrowserTabEngine.GECKOVIEW
+                                                        )
+                                                        approvedExtensionOptionsBasesByTab[optionsTab.id] = baseUrl
+                                                        tabs.add(optionsTab)
+                                                        activeTabIndex = tabs.lastIndex
                                                     }
                                                 }
                                             },
@@ -8210,12 +8389,57 @@ class MainActivity : FragmentActivity() {
                                         showInstalledAddonsPanel = false
                                         openExtensionStore(tab)
                                     },
+                                    onOpenManager = {
+                                        val tab = currentTab
+                                        showInstalledAddonsPanel = false
+                                        openExtensionManager(tab)
+                                    },
                                     currentTabUsesGecko = currentTab.engine == BrowserTabEngine.GECKOVIEW,
                                     currentPageSupportsActions = com.click.browser.extensions.supportsNormalTabExtensionActions(currentTab.url),
                                     onDismiss = { showInstalledAddonsPanel = false }
                                 )
                             }
 
+                            if (showSiteInfoPanel) {
+                                val siteHost = try {
+                                    android.net.Uri.parse(currentTab.url).host?.lowercase().orEmpty()
+                                } catch (_: Exception) { "" }
+                                // No state mutation during composition (Kilo
+                                // SUGGESTION, PR #280): the open handler only
+                                // sets the flag for a real host, and a blank
+                                // host here simply renders nothing.
+                                if (siteHost.isNotBlank()) {
+                                    com.click.browser.ui.screens.SiteInfoPanel(
+                                        host = siteHost,
+                                        securityInfo = ConnectionSecurityPolicy.forPage(
+                                            currentTab.url, currentTab.connectionSecurity
+                                        ),
+                                        trackersBlocked = currentTab.trackersBlocked,
+                                        protectionOn = com.click.browser.engine.ProtectionRuntime.current.level !=
+                                            com.click.browser.engine.ProtectionPolicy.LEVEL_OFF,
+                                        protectionLevelLabel = com.click.browser.engine.ProtectionPolicy.levelLabel(
+                                            com.click.browser.engine.ProtectionRuntime.current.level
+                                        ),
+                                        siteProtectionEnabled = !currentTab.trackingProtectionException,
+                                        onToggleSiteProtection = { enabled ->
+                                            setSiteTrackingProtection(currentTab, enabled)
+                                        },
+                                        onClearSiteData = {
+                                            showSiteInfoPanel = false
+                                            clearGeckoSiteData(siteHost)
+                                        },
+                                        onOpenSiteSettings = {
+                                            showSiteInfoPanel = false
+                                            showSiteSettings = true
+                                        },
+                                        onOpenPrivacyGuards = {
+                                            showSiteInfoPanel = false
+                                            showPrivacyGuards = true
+                                        },
+                                        onDismiss = { showSiteInfoPanel = false }
+                                    )
+                                }
+                            }
                             val extensionPopup = geckoTabPopupState.value
                             if (currentTab.engine == BrowserTabEngine.GECKOVIEW &&
                                 !currentTab.isIncognito && extensionPopup?.ownerTabId == currentTab.id
@@ -11362,6 +11586,74 @@ class MainActivity : FragmentActivity() {
                                 // (see overlay screens below) — the website is never
                                 // covered by a fixed panel.
                             }
+
+                            // Browsing bottom bar (Prince, 30 Nov 2026 —
+                            // Mises-style bottom options): Home · Bookmark ·
+                            // Search · Extensions · Tabs · Menu while a page
+                            // is open. This supersedes the 14 Nov full-screen
+                            // web rule for bottom chrome, on Prince's direct
+                            // instruction. Skipped on the home dashboard (its
+                            // own ClickBottomNav shows there), in immersive /
+                            // fullscreen video, and when the opt-in bottom
+                            // address bar already puts the chrome at the
+                            // bottom edge.
+                            val bottomBarBookmarks by repository.bookmarksFlow
+                                .collectAsState(initial = emptyList())
+                            if (!showOverlays && !immersiveMode && !videoFullscreenActive &&
+                                !(flagsUi.bottomAddressBar && activeMode != BrowserMode.SIMPLE)
+                            ) {
+                                MisesBottomBar(
+                                    theme = theme,
+                                    isBookmarked = bottomBarBookmarks.any { it.url == currentTab.url },
+                                    tabCount = tabs.size,
+                                    onHome = {
+                                        val home = homeUrl()
+                                        currentTab.geckoNavigationFailure = null
+                                        currentTab.url = home
+                                        currentTab.browserSession?.loadUrl(home)
+                                    },
+                                    onBookmark = {
+                                        if (bottomBarBookmarks.any { it.url == currentTab.url }) {
+                                            scope.launch {
+                                                repository.deleteBookmark(currentTab.url)
+                                                Toast.makeText(
+                                                    this@MainActivity,
+                                                    "Bookmark removed.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        } else {
+                                            val bookmark = com.click.browser.data.BookmarkAddPolicy.prepare(
+                                                currentTab.title,
+                                                currentTab.url
+                                            )
+                                            if (bookmark == null) {
+                                                Toast.makeText(
+                                                    this@MainActivity,
+                                                    "Open a valid web page before adding a bookmark.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            } else {
+                                                scope.launch {
+                                                    repository.addBookmark(bookmark)
+                                                    Toast.makeText(
+                                                        this@MainActivity,
+                                                        "Bookmark added.",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onSearch = {
+                                        toolbarVisible = true
+                                        addressBarFocusRequest++
+                                    },
+                                    onExtensions = { requestExtensionsForTab(currentTab) },
+                                    onTabs = { showTabsManager = true },
+                                    onMenu = { showBrowserMenu = true }
+                                )
+                            }
                             }
 
                             // Premium bottom nav (Phase 1): Home · Tabs (count badge) · big glowing
@@ -11398,11 +11690,10 @@ class MainActivity : FragmentActivity() {
                                     BrowseTopBarBlock()
                                 }
                             }
-                            // (No browsing bottom bar any more — see
-                            // Prince's full-screen web rule above. While
-                            // browsing, Menu/Tabs/Home live in the thin top
-                            // address bar and its menu, exactly as the
-                            // 13 Nov top-bar rule set up.)
+                            // (Browsing bottom bar: the Mises-style bar in
+                            // the main Column above, added 30 Nov 2026 on
+                            // Prince's instruction — it supersedes the
+                            // 14 Nov full-screen web rule for bottom chrome.)
 
                             val featureMenuPageHost = try {
                                 android.net.Uri.parse(currentTab.url).host?.lowercase().orEmpty()

@@ -36,6 +36,11 @@ internal fun displayUrlForBar(url: String): String {
     val schemeEnd = trimmed.indexOf("://")
     if (schemeEnd < 0) return trimmed
     val scheme = trimmed.substring(0, schemeEnd)
+    // Extension pages carry an opaque moz-extension://<uuid>/… URL that is
+    // pure noise in the bar (Prince, 30 Nov 2026: "address bar clean nahi
+    // hai"). The bar shows a clean label instead; CompactBrowseBar prefers
+    // the caller-supplied pageLabel (the extension's name) when it has one.
+    if (scheme.equals("moz-extension", ignoreCase = true)) return "Extension"
     if (!scheme.equals("http", ignoreCase = true) && !scheme.equals("https", ignoreCase = true)) {
         return trimmed
     }
