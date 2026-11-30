@@ -63,4 +63,19 @@ class GeckoKnownPageUrlPolicyTest {
         assertFalse(isSpuriousBlankUrlReport(page, page))
         assertFalse(isSpuriousBlankUrlReport("about:blank", "moz-extension://abc/options.html"))
     }
+
+    @Test
+    fun blankAndSchemeChecksAreCaseInsensitive() {
+        // GeckoView normally reports lowercase, but the spec does not
+        // guarantee it: an upper-case blank report must still be treated
+        // as spurious, and an upper-case scheme must still count as a
+        // real page (Kilo PR #281 suggestion).
+        assertEquals(page, geckoKnownPageUrlAfterReport(page, "ABOUT:BLANK", explicitBlankLoad = false))
+        assertEquals(
+            "HTTPS://muse.ai/login",
+            geckoKnownPageUrlAfterReport("HTTPS://muse.ai/login", "about:blank", explicitBlankLoad = false)
+        )
+        assertTrue(isSpuriousBlankUrlReport("ABOUT:BLANK", page))
+        assertTrue(isSpuriousBlankUrlReport("about:blank", "HTTPS://muse.ai/login"))
+    }
 }

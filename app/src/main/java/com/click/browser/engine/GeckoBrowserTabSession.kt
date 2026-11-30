@@ -88,16 +88,18 @@ internal fun geckoKnownPageUrlAfterReport(
     reported: String,
     explicitBlankLoad: Boolean
 ): String {
-    val reportedIsBlank = reported.isBlank() || reported == "about:blank"
-    val currentIsRealPage = current.startsWith("http://") || current.startsWith("https://")
+    val reportedIsBlank = reported.isBlank() || reported.equals("about:blank", ignoreCase = true)
+    val currentIsRealPage = current.startsWith("http://", ignoreCase = true) ||
+        current.startsWith("https://", ignoreCase = true)
     return if (reportedIsBlank && currentIsRealPage && !explicitBlankLoad) current else reported
 }
 
 /** True when [reported] is a blank report that must not overwrite a tab's
  *  real (http/https) page URL in the UI tab state. */
 internal fun isSpuriousBlankUrlReport(reported: String, currentTabUrl: String): Boolean =
-    (reported.isBlank() || reported == "about:blank") &&
-        (currentTabUrl.startsWith("http://") || currentTabUrl.startsWith("https://"))
+    (reported.isBlank() || reported.equals("about:blank", ignoreCase = true)) &&
+        (currentTabUrl.startsWith("http://", ignoreCase = true) ||
+            currentTabUrl.startsWith("https://", ignoreCase = true))
 
 /**
  * Whether the session's initial-URL load re-displays a page its tab already
@@ -540,7 +542,24 @@ internal class GeckoBrowserTabSession(
                 val effectiveUrl = geckoKnownPageUrlAfterReport(
                     lastKnownPageUrl, url, explicitBlankLoad
                 )
-                if (url.isBlank() || url == "about:blank") explicitBlankLoad = false
+                // A spurious blank start is NOT a navigation: beginning a
+                // generation here would consume the restore/auto-retry mark
+                // the real re-display load needs (so a transient failure of
+                // that load would surface the "Page couldn't load" card
+                // instead of being silently retried), and it would emit a
+                // spurious navigation-started event for a page that is not
+                // navigating. Only the real load's own onPageStart owns a
+                // generation. Keep the known URL visible and nothing else.
+                val spuriousBlankStart =
+                    !explicitBlankLoad && isSpuriousBlankUrlReport(url, lastKnownPageUrl)
+                if (url.isBlank() || url.equals("about:blank", ignoreCase = true)) {
+                    explicitBlankLoad = false
+                }
+                if (spuriousBlankStart) {
+                    lastKnownPageUrl = effectiveUrl
+                    onUrlChanged(effectiveUrl)
+                    return
+                }
                 val navigation = navigationTracker.begin(effectiveUrl, retryUrl)
                 lastKnownPageUrl = effectiveUrl
                 latestConnectionSecurityInfo = ConnectionSecurityPolicy.checking(effectiveUrl)
