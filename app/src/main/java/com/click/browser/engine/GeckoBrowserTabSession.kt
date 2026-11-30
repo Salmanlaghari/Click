@@ -554,8 +554,21 @@ internal class GeckoBrowserTabSession(
         })
         session.setContentBlockingDelegate(object : ContentBlocking.Delegate {
             override fun onContentBlocked(session: GeckoSession, event: ContentBlocking.BlockEvent) {
-                trackersBlockedCount += 1
-                onTrackersBlockedChanged(trackersBlockedCount)
+                // Count only genuine tracker categories (ads, analytics,
+                // social, content trackers). This delegate also reports
+                // fingerprinting and cryptomining blocks — protection doing
+                // its job, but not "trackers" — so they stay out of the
+                // site-info panel's "Trackers blocked" number and the count
+                // never overstates what its label claims (Kilo SUGGESTION,
+                // PR #280).
+                val trackerCategories = ContentBlocking.AntiTracking.AD or
+                    ContentBlocking.AntiTracking.ANALYTIC or
+                    ContentBlocking.AntiTracking.SOCIAL or
+                    ContentBlocking.AntiTracking.CONTENT
+                if (event.antiTrackingCategory and trackerCategories != 0) {
+                    trackersBlockedCount += 1
+                    onTrackersBlockedChanged(trackersBlockedCount)
+                }
             }
         })
         session.setContentDelegate(object : GeckoSession.ContentDelegate {

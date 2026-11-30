@@ -5583,7 +5583,12 @@ class MainActivity : FragmentActivity() {
                                                         activeTabIndex = tabs.lastIndex
                                                     },
                                                     onMenuClick = { showBrowserMenu = true },
-                                                    onSiteSettingsClick = { showSiteInfoPanel = true },
+                                                    onSiteSettingsClick = {
+                                                        val host = try {
+                                                            android.net.Uri.parse(currentTab.url).host
+                                                        } catch (_: Exception) { null }
+                                                        if (!host.isNullOrBlank()) showSiteInfoPanel = true
+                                                    },
                                                     onSettingsClick = { showSettings = true },
                                                     // 2026 style: sidebar (drawer) accessible from top bar.
                                                     onDrawerClick = { scope.launch { drawerState.open() } },
@@ -8305,9 +8310,11 @@ class MainActivity : FragmentActivity() {
                                 val siteHost = try {
                                     android.net.Uri.parse(currentTab.url).host?.lowercase().orEmpty()
                                 } catch (_: Exception) { "" }
-                                if (siteHost.isBlank()) {
-                                    showSiteInfoPanel = false
-                                } else {
+                                // No state mutation during composition (Kilo
+                                // SUGGESTION, PR #280): the open handler only
+                                // sets the flag for a real host, and a blank
+                                // host here simply renders nothing.
+                                if (siteHost.isNotBlank()) {
                                     com.click.browser.ui.screens.SiteInfoPanel(
                                         host = siteHost,
                                         securityInfo = ConnectionSecurityPolicy.forPage(
