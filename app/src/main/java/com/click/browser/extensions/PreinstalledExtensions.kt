@@ -98,6 +98,22 @@ internal object PreinstalledExtensions {
 
     private val byId: Map<String, PreinstalledExtension> = entries.associateBy { it.id }
 
+    // Last install failure per entry, surfaced verbatim in the extensions
+    // panel warning so a device report carries GeckoView's actual error
+    // instead of only a generic "couldn't be loaded" (30 Nov 2026: all
+    // three built-ins missing on Prince's device with no visible cause).
+    private val lastInstallErrors =
+        java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun lastInstallError(extensionId: String): String? = lastInstallErrors[extensionId]
+
+    private fun recordInstallError(entry: PreinstalledExtension, error: Throwable?) {
+        val message = error?.message?.takeIf { it.isNotBlank() }
+            ?: error?.javaClass?.simpleName
+            ?: "Unknown error"
+        lastInstallErrors[entry.id] = message.take(160)
+    }
+
     fun isPreinstalled(extensionId: String?): Boolean = extensionId != null && extensionId in byId
 
     fun entry(extensionId: String?): PreinstalledExtension? = extensionId?.let { byId[it] }
@@ -160,6 +176,7 @@ internal object PreinstalledExtensions {
                                 controller.ensureBuiltIn(entry.location, entry.id).accept(
                                     { extension ->
                                         if (extension != null) {
+                                            lastInstallErrors.remove(entry.id)
                                             try {
                                                 enableOnFirstInstall(
                                                     appContext, controller, entry, extension, settle
@@ -169,11 +186,14 @@ internal object PreinstalledExtensions {
                                                 settle()
                                             }
                                         } else {
+                                            lastInstallErrors[entry.id] =
+                                                "ensureBuiltIn returned no extension"
                                             Log.w(TAG, "ensureBuiltIn returned no extension for ${entry.id}")
                                             settle()
                                         }
                                     },
                                     { error ->
+                                        recordInstallError(entry, error)
                                         Log.w(TAG, "Could not install pre-installed extension ${entry.id}", error)
                                         settle()
                                     }

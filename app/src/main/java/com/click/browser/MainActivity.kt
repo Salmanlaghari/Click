@@ -2485,7 +2485,18 @@ class MainActivity : FragmentActivity() {
                                                 installedAddonPanelError = null
                                                 installedAddonPanelWarning =
                                                     if (missingPreinstalled.isEmpty()) null
-                                                    else "Click's built-in add-ons (${missingPreinstalled.joinToString { it.displayName }}) couldn't be loaded. Tap refresh to try again."
+                                                    else buildString {
+                                                        append("Click's built-in add-ons (${missingPreinstalled.joinToString { it.displayName }}) couldn't be loaded. Tap refresh to try again.")
+                                                        // GeckoView's actual failure, so a
+                                                        // device screenshot carries the real
+                                                        // cause instead of a generic warning.
+                                                        missingPreinstalled.firstNotNullOfOrNull { entry ->
+                                                            PreinstalledExtensions.lastInstallError(entry.id)
+                                                                ?.let { entry to it }
+                                                        }?.let { (entry, error) ->
+                                                            append("\n${entry.displayName}: $error")
+                                                        }
+                                                    }
                                             }
                                         }
                                     }
