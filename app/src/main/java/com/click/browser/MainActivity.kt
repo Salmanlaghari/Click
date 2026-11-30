@@ -2451,9 +2451,17 @@ class MainActivity : FragmentActivity() {
                                         // background thread — write Compose
                                         // state on the UI thread like every
                                         // other branch of this function (Kilo
-                                        // suggestion on PR #276).
+                                        // suggestion on PR #276). Capture the
+                                        // retry number synchronously here: the
+                                        // ensureInstalled callback below reads
+                                        // it, and a runOnUiThread increment
+                                        // posted first could still be queued
+                                        // when that callback fires, so the
+                                        // callback would read a stale count
+                                        // (Kilo warning on PR #280).
+                                        val retryNumber = installedAddonPanelPreinstalledRetries + 1
                                         runOnUiThread {
-                                            installedAddonPanelPreinstalledRetries++
+                                            installedAddonPanelPreinstalledRetries = retryNumber
                                         }
                                         PreinstalledExtensions.ensureInstalled(applicationContext) {
                                             if (requestId == installedAddonPanelRequestId) {
@@ -2465,7 +2473,7 @@ class MainActivity : FragmentActivity() {
                                                 // report, 30 Nov 2026: all three
                                                 // built-ins missing after the
                                                 // old single instant retry).
-                                                if (installedAddonPanelPreinstalledRetries >= 2) {
+                                                if (retryNumber >= 2) {
                                                     android.os.Handler(android.os.Looper.getMainLooper())
                                                         .postDelayed({
                                                             if (requestId == installedAddonPanelRequestId) {
@@ -4052,10 +4060,20 @@ class MainActivity : FragmentActivity() {
                     // The permission is evaluated at load time; reload so the
                     // change applies to the page on screen. The reload's
                     // onLocationChange re-delivers the permission, confirming
-                    // the state from Gecko's own record. (Session reload
-                    // directly: the reloadCurrentTab helper lives in the top
-                    // bar's narrower scope and is not visible from here.)
-                    tab.browserSession?.reload()
+                    // the state from Gecko's own record. If this tab is
+                    // showing a navigation-failure page, retry its URL
+                    // instead of a plain reload, like reloadCurrentTab does
+                    // (that helper lives in the top bar's narrower scope and
+                    // is not visible from here; Kilo warning on PR #280).
+                    val navigationFailure = tab.geckoNavigationFailure
+                    if (tab.engine == BrowserTabEngine.GECKOVIEW && navigationFailure != null) {
+                        navigationFailure.retryUrl?.let { retryUrl ->
+                            tab.geckoNavigationFailure = null
+                            tab.browserSession?.loadUrl(retryUrl)
+                        }
+                    } else {
+                        tab.browserSession?.reload()
+                    }
                 } catch (error: Exception) {
                     Toast.makeText(
                         this@MainActivity,
