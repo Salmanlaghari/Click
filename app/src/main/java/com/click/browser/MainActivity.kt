@@ -2391,7 +2391,7 @@ class MainActivity : FragmentActivity() {
             var installedAddonPanelLoading by remember { mutableStateOf(false) }
             var installedAddonPanelError by remember { mutableStateOf<String?>(null) }
             var installedAddonPanelWarning by remember { mutableStateOf<String?>(null) }
-            var installedAddonPanelPreinstalledRetried by remember { mutableStateOf(false) }
+            var installedAddonPanelPreinstalledRetries by remember { mutableStateOf(0) }
             var installedAddonPanelRequestId by remember { mutableIntStateOf(0) }
             LaunchedEffect(geckoTabPopupState.value) {
                 if (geckoTabPopupState.value != null) showInstalledAddonsPanel = false
@@ -2445,7 +2445,7 @@ class MainActivity : FragmentActivity() {
                                     val missingPreinstalled = PreinstalledExtensions.entries
                                         .filter { entry -> items.none { it.id == entry.id } }
                                     if (missingPreinstalled.isNotEmpty() &&
-                                        !installedAddonPanelPreinstalledRetried
+                                        installedAddonPanelPreinstalledRetries < 2
                                     ) {
                                         // This callback runs on a GeckoView
                                         // background thread — write Compose
@@ -2453,11 +2453,28 @@ class MainActivity : FragmentActivity() {
                                         // other branch of this function (Kilo
                                         // suggestion on PR #276).
                                         runOnUiThread {
-                                            installedAddonPanelPreinstalledRetried = true
+                                            installedAddonPanelPreinstalledRetries++
                                         }
                                         PreinstalledExtensions.ensureInstalled(applicationContext) {
                                             if (requestId == installedAddonPanelRequestId) {
-                                                loadInstalledAddonPanelItems()
+                                                // On a fresh profile Gecko can
+                                                // lag registering a just-installed
+                                                // built-in, so the last retry
+                                                // gives it a beat before the
+                                                // re-list (Prince's device
+                                                // report, 30 Nov 2026: all three
+                                                // built-ins missing after the
+                                                // old single instant retry).
+                                                if (installedAddonPanelPreinstalledRetries >= 2) {
+                                                    android.os.Handler(android.os.Looper.getMainLooper())
+                                                        .postDelayed({
+                                                            if (requestId == installedAddonPanelRequestId) {
+                                                                loadInstalledAddonPanelItems()
+                                                            }
+                                                        }, 1500)
+                                                } else {
+                                                    loadInstalledAddonPanelItems()
+                                                }
                                             }
                                         }
                                     } else {
@@ -2501,7 +2518,7 @@ class MainActivity : FragmentActivity() {
                 installedAddonPanelLoading = true
                 installedAddonPanelError = null
                 installedAddonPanelWarning = null
-                installedAddonPanelPreinstalledRetried = false
+                installedAddonPanelPreinstalledRetries = 0
                 // The pre-installed extensions must be in the runtime before
                 // the list is read, or a first-ever panel open could miss them.
                 PreinstalledExtensions.ensureInstalled(applicationContext) {
@@ -8265,24 +8282,30 @@ class MainActivity : FragmentActivity() {
                                                             Toast.LENGTH_SHORT
                                                         ).show()
                                                     } else {
-                                                        val session = tab.browserSession
-                                                        if (session == null) {
-                                                            Toast.makeText(
-                                                                this@MainActivity,
-                                                                "Open options from an active regular Gecko tab.",
-                                                                Toast.LENGTH_SHORT
-                                                            ).show()
-                                                        } else {
-                                                            showInstalledAddonsPanel = false
-                                                            val optionsTab = TabItem(
-                                                                url = optionsUrl,
-                                                                title = "${metadata?.name.orEmpty().ifBlank { "Add-on" }} Options",
-                                                                initialEngine = BrowserTabEngine.GECKOVIEW
-                                                            )
-                                                            approvedExtensionOptionsBasesByTab[optionsTab.id] = baseUrl
-                                                            tabs.add(optionsTab)
-                                                            activeTabIndex = tabs.lastIndex
-                                                        }
+                                                        // No current-tab session is
+                                                        // required here: everything
+                                                        // needed came from the
+                                                        // runtime-level list above,
+                                                        // and the options page runs
+                                                        // in the NEW tab's own
+                                                        // session. An earlier guard
+                                                        // refused with "Open options
+                                                        // from an active regular
+                                                        // Gecko tab" whenever the
+                                                        // current tab had no live
+                                                        // session attached (e.g.
+                                                        // the home tab) — a dead
+                                                        // end Prince hit on device
+                                                        // (30 Nov 2026).
+                                                        showInstalledAddonsPanel = false
+                                                        val optionsTab = TabItem(
+                                                            url = optionsUrl,
+                                                            title = "${metadata?.name.orEmpty().ifBlank { "Add-on" }} Options",
+                                                            initialEngine = BrowserTabEngine.GECKOVIEW
+                                                        )
+                                                        approvedExtensionOptionsBasesByTab[optionsTab.id] = baseUrl
+                                                        tabs.add(optionsTab)
+                                                        activeTabIndex = tabs.lastIndex
                                                     }
                                                 }
                                             },
