@@ -5390,6 +5390,11 @@ class MainActivity : FragmentActivity() {
                             // reveals on scroll-up (event-driven, battery-safe), thin
                             // page-load progress bar, one-shot theme crossfade.
                             var toolbarVisible by remember { mutableStateOf(true) }
+                            // Browsing bottom bar's Search button bumps this to
+                            // pull focus into the address field (Mises-style
+                            // bottom options, Prince, 30 Nov 2026); the bar
+                            // consumes it back to 0 once focus lands.
+                            var addressBarFocusRequest by remember { mutableStateOf(0) }
                             // Keep page content clear of any bottom chrome; reserve
                             // room for the bottom address bar only while it is shown.
                             // With the browse bottom bar gone, the only bottom
@@ -5636,7 +5641,15 @@ class MainActivity : FragmentActivity() {
                                                             ).show()
                                                         }
                                                     },
-                                                    onSearchEngineClick = { showSearchEnginePicker = true }
+                                                    onSearchEngineClick = { showSearchEnginePicker = true },
+                                                    // Extension pages show the add-on's name in the
+                                                    // bar instead of the raw moz-extension:// URL.
+                                                    pageLabel = if (currentTab.url.startsWith("moz-extension://")) {
+                                                        currentTab.title.removeSuffix(" Options").trim()
+                                                            .ifBlank { "Extension" }
+                                                    } else null,
+                                                    focusRequest = addressBarFocusRequest,
+                                                    onFocusRequestConsumed = { addressBarFocusRequest = 0 }
                                                 )
                                                 // Thin page-load progress indicator — visible for the
                                                 // entire load like Chrome's bar: a determinate fill once
@@ -11494,6 +11507,74 @@ class MainActivity : FragmentActivity() {
                                 // (see overlay screens below) — the website is never
                                 // covered by a fixed panel.
                             }
+
+                            // Browsing bottom bar (Prince, 30 Nov 2026 —
+                            // Mises-style bottom options): Home · Bookmark ·
+                            // Search · Extensions · Tabs · Menu while a page
+                            // is open. This supersedes the 14 Nov full-screen
+                            // web rule for bottom chrome, on Prince's direct
+                            // instruction. Skipped on the home dashboard (its
+                            // own ClickBottomNav shows there), in immersive /
+                            // fullscreen video, and when the opt-in bottom
+                            // address bar already puts the chrome at the
+                            // bottom edge.
+                            val bottomBarBookmarks by repository.bookmarksFlow
+                                .collectAsState(initial = emptyList())
+                            if (!showOverlays && !immersiveMode && !videoFullscreenActive &&
+                                !(flagsUi.bottomAddressBar && activeMode != BrowserMode.SIMPLE)
+                            ) {
+                                MisesBottomBar(
+                                    theme = theme,
+                                    isBookmarked = bottomBarBookmarks.any { it.url == currentTab.url },
+                                    tabCount = tabs.size,
+                                    onHome = {
+                                        val home = homeUrl()
+                                        currentTab.geckoNavigationFailure = null
+                                        currentTab.url = home
+                                        currentTab.browserSession?.loadUrl(home)
+                                    },
+                                    onBookmark = {
+                                        if (bottomBarBookmarks.any { it.url == currentTab.url }) {
+                                            scope.launch {
+                                                repository.deleteBookmark(currentTab.url)
+                                                Toast.makeText(
+                                                    this@MainActivity,
+                                                    "Bookmark removed.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        } else {
+                                            val bookmark = com.click.browser.data.BookmarkAddPolicy.prepare(
+                                                currentTab.title,
+                                                currentTab.url
+                                            )
+                                            if (bookmark == null) {
+                                                Toast.makeText(
+                                                    this@MainActivity,
+                                                    "Open a valid web page before adding a bookmark.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            } else {
+                                                scope.launch {
+                                                    repository.addBookmark(bookmark)
+                                                    Toast.makeText(
+                                                        this@MainActivity,
+                                                        "Bookmark added.",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onSearch = {
+                                        toolbarVisible = true
+                                        addressBarFocusRequest++
+                                    },
+                                    onExtensions = { requestExtensionsForTab(currentTab) },
+                                    onTabs = { showTabsManager = true },
+                                    onMenu = { showBrowserMenu = true }
+                                )
+                            }
                             }
 
                             // Premium bottom nav (Phase 1): Home · Tabs (count badge) · big glowing
@@ -11530,11 +11611,10 @@ class MainActivity : FragmentActivity() {
                                     BrowseTopBarBlock()
                                 }
                             }
-                            // (No browsing bottom bar any more — see
-                            // Prince's full-screen web rule above. While
-                            // browsing, Menu/Tabs/Home live in the thin top
-                            // address bar and its menu, exactly as the
-                            // 13 Nov top-bar rule set up.)
+                            // (Browsing bottom bar: the Mises-style bar in
+                            // the main Column above, added 30 Nov 2026 on
+                            // Prince's instruction — it supersedes the
+                            // 14 Nov full-screen web rule for bottom chrome.)
 
                             val featureMenuPageHost = try {
                                 android.net.Uri.parse(currentTab.url).host?.lowercase().orEmpty()
