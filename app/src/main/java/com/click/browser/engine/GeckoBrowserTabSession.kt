@@ -368,7 +368,7 @@ internal class GeckoBrowserTabSession(
                         navigationTracker.updateCurrentUrl(reported)
                         onUrlChanged(reported)
                     }
-                    if (reported.isBlank() || reported == "about:blank") {
+                    if (reported.isBlank() || reported.equals("about:blank", ignoreCase = true)) {
                         explicitBlankLoad = false
                     }
                 }
@@ -799,7 +799,7 @@ internal class GeckoBrowserTabSession(
     }
     override fun loadUrl(url: String) {
         if (destroyed) return
-        explicitBlankLoad = url.isBlank() || url == "about:blank"
+        explicitBlankLoad = url.isBlank() || url.equals("about:blank", ignoreCase = true)
         pendingAutoRetryGeneration = null
         try {
             pendingSafeRetryUrl = geckoSafeRetryUrl("GET", url)
