@@ -282,22 +282,20 @@ internal class GeckoBrowserTabSession(
 
     private val translationsDelegate =
         object : TranslationsController.SessionTranslation.Delegate {
-            override fun onOfferTranslate(
-                session: GeckoSession,
-                detectedLanguages: TranslationsController.SessionTranslation.DetectedLanguages
-            ) {
-                val doc = detectedLanguages.docLangTag
-                    ?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
-                _pageTranslateState.update {
-                    it.copy(detectedLanguageTag = doc, error = null)
-                }
+            // NOTE (verified against the pinned GeckoView 153 AAR):
+            // onOfferTranslate / onExpectedTranslate carry NO payload —
+            // they take only the session. The detected languages arrive
+            // through onTranslationStateChange, whose TranslationState
+            // bundles detectedLanguages with the translation pair. The
+            // offer bar therefore waits for the state change.
+            override fun onOfferTranslate(session: GeckoSession) {
+                // No payload: the engine follows with a state change
+                // carrying the detected languages.
             }
 
-            override fun onExpectedTranslate(session: GeckoSession, languageTag: String) {
-                val doc = languageTag.trim().lowercase().takeIf { it.isNotBlank() }
-                if (doc != null) {
-                    _pageTranslateState.update { it.copy(detectedLanguageTag = doc) }
-                }
+            override fun onExpectedTranslate(session: GeckoSession) {
+                // A translation is expected for this page (e.g. a saved
+                // language preference); state follows.
             }
 
             override fun onTranslationStateChange(
@@ -882,25 +880,10 @@ internal class GeckoBrowserTabSession(
                 .Builder()
                 .downloadModel(true)
                 .build()
-            session.sessionTranslation.translate(from, target, options).then(
-                object : GeckoResult.OnValueListener<Void, Void> {
-                    override fun onValue(value: Void?): GeckoResult<Void>? {
-                        _pageTranslateState.update { it.copy(isBusy = false) }
-                        return null
-                    }
-                },
-                object : GeckoResult.OnExceptionListener<Void> {
-                    override fun onException(exception: Throwable): GeckoResult<Void>? {
-                        _pageTranslateState.update {
-                            it.copy(
-                                isBusy = false,
-                                error = "Translation failed. Check your connection and try again."
-                            )
-                        }
-                        return null
-                    }
-                }
-            )
+            // Completion and failure both arrive through
+            // onTranslationStateChange (requestedTranslationPair set, or
+            // error set), which clears the busy flag.
+            session.sessionTranslation.translate(from, target, options)
         } catch (e: Exception) {
             _pageTranslateState.update {
                 it.copy(

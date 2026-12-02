@@ -45,7 +45,7 @@ internal fun translateLanguageDisplayName(tag: String): String {
  * nothing to say.
  */
 @Composable
-fun TranslateOfferBar(
+internal fun TranslateOfferBar(
     theme: ModeTheme,
     state: PageTranslateState,
     targetLanguageTag: String,

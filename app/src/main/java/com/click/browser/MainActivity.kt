@@ -2119,6 +2119,13 @@ class MainActivity : FragmentActivity() {
                         }
                     }
             }
+            // Privacy totals (Advanced Safety, 1.9.3): declared BEFORE
+            // the persister below — the LaunchedEffect reads them, and
+            // Kotlin does not allow a use above its declaration in the
+            // same scope.
+            var trackersBlockedTotal by remember { mutableStateOf(0L) }
+            var trackersBlockedToday by remember { mutableStateOf(0L) }
+            var trackersBlockedDay by remember { mutableStateOf("") }
             // Persists the privacy totals (debounced, same pattern as the
             // session saver above).
             LaunchedEffect(Unit) {
@@ -2151,9 +2158,6 @@ class MainActivity : FragmentActivity() {
                 mutableStateOf(com.click.browser.engine.SecureDnsProviders.OFF)
             }
             var secureDnsCustomUri by remember { mutableStateOf("") }
-            var trackersBlockedTotal by remember { mutableStateOf(0L) }
-            var trackersBlockedToday by remember { mutableStateOf(0L) }
-            var trackersBlockedDay by remember { mutableStateOf("") }
             // Page transition animation: bumped on every main-frame navigation
             // start; drives a subtle fade+slide over the WebView (never blocks
             // loading, purely visual). Disabled via the Settings toggle.
