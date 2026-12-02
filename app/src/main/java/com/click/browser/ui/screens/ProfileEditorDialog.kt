@@ -69,13 +69,23 @@ fun ProfileEditorDialog(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            try {
+            // Only keep the URI when the persistable grant actually
+            // succeeded: saving it after a failed grant would persist
+            // a photo that can no longer be read after a restart, and
+            // the avatar would silently vanish (Kilo warning on
+            // PR #282, verified here).
+            val granted = try {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            } catch (_: Exception) { }
-            photoUri = uri.toString()
+                true
+            } catch (_: Exception) {
+                false
+            }
+            if (granted) {
+                photoUri = uri.toString()
+            }
         }
     }
 

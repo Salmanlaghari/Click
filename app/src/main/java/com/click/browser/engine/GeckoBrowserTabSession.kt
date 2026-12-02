@@ -882,8 +882,20 @@ internal class GeckoBrowserTabSession(
                 .build()
             // Completion and failure both arrive through
             // onTranslationStateChange (requestedTranslationPair set, or
-            // error set), which clears the busy flag.
-            session.sessionTranslation.translate(from, target, options)
+            // error set), which clears the busy flag. NOTE:
+            // getSessionTranslation() is @Nullable in GeckoView — the
+            // first CI build flagged the direct calls as unsafe.
+            val translation = session.sessionTranslation
+            if (translation == null) {
+                _pageTranslateState.update {
+                    it.copy(
+                        isBusy = false,
+                        error = "Translation is not available for this page."
+                    )
+                }
+                return
+            }
+            translation.translate(from, target, options)
         } catch (e: Exception) {
             _pageTranslateState.update {
                 it.copy(
@@ -897,7 +909,7 @@ internal class GeckoBrowserTabSession(
     /** Restore the page to its original, pre-translation state. */
     fun restoreOriginalPage() {
         try {
-            session.sessionTranslation.restoreOriginalPage()
+            session.sessionTranslation?.restoreOriginalPage()
             _pageTranslateState.update {
                 it.copy(isTranslated = false, translatedFromTag = null, error = null)
             }
@@ -1040,7 +1052,14 @@ internal class GeckoBrowserTabSession(
      * (and therefore the card) fires only when attempts are exhausted.
      */
     private fun handleRendererProcessGone(event: GeckoRenderEvent) {
-        recordRendererRecoveryFailure()
+        // Only a death in front of the user counts toward the manual-
+        // retry throttle: a background death attempts no recovery (it
+        // defers), so recording it would let repeated background kills
+        // fill the 3-in-60s window and throttle the user's own Reload
+        // when they return (Kilo warning on PR #282, verified here).
+        if (geckoRecoveryMayRunNow(selected, hostResumed)) {
+            recordRendererRecoveryFailure()
+        }
         rendererRecoveryRequired = true
         rendererRecoveryInProgress = false
         detachExtensionRouterAfterRendererFailure()
@@ -1154,6 +1173,12 @@ internal class GeckoBrowserTabSession(
         if (!geckoRecoveryMayRunNow(selected, hostResumed)) return
         if (!geckoAutoRecoveryAllowed(autoRecoveryAttempts, destroyed, rendererRecoveryInProgress)) {
             autoRecoveryAttempts = 0
+            // The fresh attempt set also earns a clean retry throttle:
+            // the recorded failures belong to the background period
+            // this return is recovering from, and must not throttle
+            // the user's manual Reload if the card still appears
+            // (Kilo warning on PR #282, verified here).
+            clearRendererRecoveryFailures()
         }
         if (!scheduleAutomaticRecovery()) {
             onRendererFailure(GeckoRenderEvent.RECOVERY_FAILED, null)

@@ -29,10 +29,26 @@ import java.util.Locale
 
 /** Display name for a BCP-47 language tag, e.g. "vi" -> "Vietnamese". */
 internal fun translateLanguageDisplayName(tag: String): String {
-    val name = runCatching {
-        Locale.forLanguageTag(tag).getDisplayLanguage(Locale.ENGLISH)
+    val normalized = tag.trim().lowercase()
+    if (normalized.isBlank()) return tag
+    fun displayName(candidate: String): String = runCatching {
+        Locale.forLanguageTag(candidate).getDisplayLanguage(Locale.ENGLISH)
     }.getOrNull().orEmpty()
-    return name.ifBlank { tag }.replaceFirstChar { it.uppercase() }
+    val full = displayName(normalized)
+    if (full.isNotBlank() && !full.equals(normalized, ignoreCase = true)) return full
+    // Regional tags ("zh-Hant-TW") can miss a display name where the
+    // bare language ("zh") has one — try the language subtag before
+    // falling back to the raw tag (Kilo suggestion on PR #282).
+    val languageOnly = normalized.substringBefore('-')
+    if (languageOnly != normalized) {
+        val languageName = displayName(languageOnly)
+        if (languageName.isNotBlank() &&
+            !languageName.equals(languageOnly, ignoreCase = true)
+        ) {
+            return languageName
+        }
+    }
+    return normalized.replaceFirstChar { it.uppercase() }
 }
 
 /**

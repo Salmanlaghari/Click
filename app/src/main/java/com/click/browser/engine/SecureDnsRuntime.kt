@@ -64,8 +64,15 @@ object SecureDnsProviders {
      *  would silently break name resolution, so it is treated as off. */
     fun isUsableResolverUri(uri: String): Boolean {
         if (!uri.startsWith("https://")) return false
-        val host = uri.removePrefix("https://").substringBefore('/').substringBefore(':')
-        return host.contains('.') && host.none { it.isWhitespace() }
+        val authority = uri.removePrefix("https://").substringBefore('/')
+        if (authority.any { it.isWhitespace() }) return false
+        if (authority.startsWith("[")) {
+            // IPv6 literal, e.g. https://[2001:db8::1]/dns-query — the
+            // dot rule for hostnames must not reject it (Kilo
+            // suggestion on PR #282, verified here).
+            return authority.substringAfter("[").substringBefore("]").contains(':')
+        }
+        return authority.substringBefore(':').contains('.')
     }
 
     /** network.trr.mode for [state]: FIRST (2) when a resolver is

@@ -79,4 +79,22 @@ class SecureDnsProvidersTest {
         assertFalse(SecureDnsProviders.isUsableResolverUri("https://exa mple.com/dns-query"))
         assertFalse(SecureDnsProviders.isUsableResolverUri("https:///dns-query"))
     }
+
+    @Test
+    fun ipv6LiteralResolverIsUsable() {
+        // An IPv6 literal has no dot in its host; the hostname dot rule
+        // must not reject it (Kilo suggestion on PR #282).
+        assertTrue(
+            SecureDnsProviders.isUsableResolverUri("https://[2001:4860:4860::8888]/dns-query")
+        )
+        assertEquals(
+            "https://[2001:4860:4860::8888]/dns-query",
+            SecureDnsProviders.resolverUri(
+                SecureDnsState(
+                    SecureDnsProviders.CUSTOM,
+                    "https://[2001:4860:4860::8888]/dns-query"
+                )
+            )
+        )
+    }
 }
