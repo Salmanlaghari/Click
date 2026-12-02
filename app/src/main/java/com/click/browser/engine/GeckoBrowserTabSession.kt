@@ -1067,8 +1067,14 @@ internal class GeckoBrowserTabSession(
     }
 
     /** Returns false when no automatic attempt is allowed (cap reached,
-     *  session destroyed, or an attempt is already running). */
+     *  session destroyed, or an attempt is already running). A tab that is
+     *  not in front defers instead: true is returned (no failure card) and
+     *  [kickDeferredRecovery] runs the attempt on the next foreground
+     *  return. */
     private fun scheduleAutomaticRecovery(): Boolean {
+        if (!geckoRecoveryMayRunNow(selected, hostResumed)) {
+            return true
+        }
         if (!geckoAutoRecoveryAllowed(autoRecoveryAttempts, destroyed, rendererRecoveryInProgress)) {
             return false
         }
@@ -1138,6 +1144,7 @@ internal class GeckoBrowserTabSession(
         hostResumed = true
         navigationTracker.setHostResumed(true)
         updateActiveState()
+        kickDeferredRecovery()
     }
 
     override fun resumeTimers() {
@@ -1147,6 +1154,27 @@ internal class GeckoBrowserTabSession(
     override fun setSelected(selected: Boolean) {
         this.selected = selected
         updateActiveState()
+        if (selected) kickDeferredRecovery()
+    }
+
+    /**
+     * Foreground return for a tab whose renderer died while it was not in
+     * front: run the deferred recovery now, so the page comes back by
+     * itself instead of waiting on the error card's Reload button. A
+     * fresh return also earns a fresh bounded attempt set — deaths the
+     * system dealt out while the app was away say nothing about the
+     * page's health now. If recovery still cannot start, the failure
+     * (and therefore the card) finally fires.
+     */
+    private fun kickDeferredRecovery() {
+        if (destroyed || !rendererRecoveryRequired || rendererRecoveryInProgress) return
+        if (!geckoRecoveryMayRunNow(selected, hostResumed)) return
+        if (!geckoAutoRecoveryAllowed(autoRecoveryAttempts, destroyed, rendererRecoveryInProgress)) {
+            autoRecoveryAttempts = 0
+        }
+        if (!scheduleAutomaticRecovery()) {
+            onRendererFailure(GeckoRenderEvent.RECOVERY_FAILED, null)
+        }
     }
 
     private fun updateActiveState() {
