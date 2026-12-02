@@ -81,7 +81,13 @@ fun TranslateSheet(
     initialText: String = "",
     selectedTextOnly: Boolean = false,
     selectionSessionIdentity: String = "",
-    selectionWasTruncated: Boolean = false
+    selectionWasTruncated: Boolean = false,
+    /** True when the current page lives in a Gecko engine tab: page
+     *  translation then runs through GeckoView's on-device translations
+     *  engine (the ML Kit path below needs a WebView). */
+    geckoPageTranslateAvailable: Boolean = false,
+    onTranslateGeckoPage: ((String) -> Unit)? = null,
+    onRestoreGeckoPage: (() -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -161,6 +167,11 @@ fun TranslateSheet(
                     )
                 ) {
                     startPageTranslation(effectiveTarget)
+                } else if (autoPref && !selectedTextOnly &&
+                    geckoPageTranslateAvailable && onTranslateGeckoPage != null
+                ) {
+                    onTranslateGeckoPage(effectiveTarget)
+                    status = "Translating this page with the browser engine…"
                 }
             } catch (_: Exception) { }
         }
@@ -334,9 +345,82 @@ fun TranslateSheet(
                         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = theme.primary)
                     )
                 }
+            } else if (!selectedTextOnly && pageUrl.startsWith("http") &&
+                geckoPageTranslateAvailable && onTranslateGeckoPage != null
+            ) {
+                // Gecko engine tab: page translation runs through the
+                // browser's built-in on-device engine — the same one
+                // behind the automatic translate bar.
+                Text(
+                    "This page is translated on this device by the browser engine — no page text is sent to a server. The language model downloads on first use.",
+                    color = theme.onSurface.copy(alpha = 0.7f),
+                    fontSize = 12.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            onTranslateGeckoPage(targetLang)
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = theme.primary),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Translate this page")
+                    }
+                    if (onRestoreGeckoPage != null) {
+                        OutlinedButton(
+                            onClick = {
+                                onRestoreGeckoPage()
+                                onDismiss()
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = theme.primary
+                            )
+                            Spacer(Modifier.size(4.dp))
+                            Text("Original", color = theme.primary)
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Auto-translate web pages",
+                            color = theme.onSurface,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Automatically translate opened pages into ${MlKitTranslator.languageName(targetLang)}",
+                            color = theme.onSurface.copy(alpha = 0.6f),
+                            fontSize = 12.sp
+                        )
+                    }
+                    Switch(
+                        checked = autoTranslatePages,
+                        onCheckedChange = { enabled ->
+                            autoTranslatePages = enabled
+                            scope.launch {
+                                try {
+                                    context.dataStore.edit { it[AppSettings.TRANSLATE_AUTO] = enabled }
+                                } catch (_: Exception) { }
+                            }
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = theme.primary)
+                    )
+                }
             } else if (!selectedTextOnly && pageUrl.startsWith("http")) {
                 Text(
-                    "For GeckoView pages, page translation is not connected yet. You can still translate text below; the page will not be modified.",
+                    "Page translation isn't available for this page. You can still translate text below; the page will not be modified.",
                     color = theme.onSurface.copy(alpha = 0.7f),
                     fontSize = 12.sp
                 )

@@ -1,5 +1,6 @@
 package com.click.browser.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Shield
@@ -27,6 +29,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -52,6 +56,8 @@ import com.click.browser.BuildConfig
 import com.click.browser.engine.ExperimentalFlags
 import com.click.browser.engine.ModeTheme
 import com.click.browser.engine.SafeBrowsingManager
+import com.click.browser.engine.SecureDnsProviders
+import com.click.browser.engine.SecureDnsState
 import com.click.browser.engine.SafetyCheck
 import com.click.browser.engine.TamperCheck
 import com.click.browser.engine.dataStore
@@ -64,7 +70,12 @@ fun AdvancedSecurityScreen(
     theme: ModeTheme,
     onOpenSiteSettings: () -> Unit,
     onClose: () -> Unit,
-    onFixApplied: (String) -> Unit
+    onFixApplied: (String) -> Unit,
+    secureDnsProvider: String = SecureDnsProviders.OFF,
+    secureDnsCustomUri: String = "",
+    onSecureDnsChange: (String, String) -> Unit = { _, _ -> },
+    trackersBlockedTotal: Long = 0,
+    trackersBlockedToday: Long = 0
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -247,6 +258,88 @@ fun AdvancedSecurityScreen(
                     if (pendingHit != null) "A Safe Browsing warning is waiting for your choice."
                     else "$threatsBlocked warning${if (threatsBlocked == 1) "" else "s"} reported this app session.",
                     color = theme.onSurface.copy(alpha = 0.75f), fontSize = 12.sp
+                )
+            }
+
+            SecurityCard(theme) {
+                SecurityTitle("Secure DNS", Icons.Default.Dns, theme)
+                Text(
+                    "Encrypt DNS lookups for pages inside Click (DNS-over-HTTPS). This is separate from the V9 DNS Shield, which changes DNS for the whole device over a VPN connection.",
+                    fontSize = 12.sp,
+                    color = theme.onSurface.copy(alpha = 0.65f)
+                )
+                Spacer(Modifier.height(6.dp))
+                SecureDnsProviders.ALL.forEach { providerId ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSecureDnsChange(providerId, secureDnsCustomUri) }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = secureDnsProvider == providerId,
+                            onClick = { onSecureDnsChange(providerId, secureDnsCustomUri) }
+                        )
+                        Column(Modifier.padding(start = 6.dp)) {
+                            Text(
+                                SecureDnsProviders.label(providerId),
+                                color = theme.onSurface,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            SecureDnsProviders.resolverUri(
+                                SecureDnsState(providerId, secureDnsCustomUri)
+                            )?.let { uri ->
+                                Text(uri, color = theme.onSurface.copy(alpha = 0.55f), fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+                if (secureDnsProvider == SecureDnsProviders.CUSTOM) {
+                    OutlinedTextField(
+                        value = secureDnsCustomUri,
+                        onValueChange = { onSecureDnsChange(SecureDnsProviders.CUSTOM, it) },
+                        label = { Text("Custom resolver (https://…)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (secureDnsCustomUri.isNotBlank() &&
+                        !SecureDnsProviders.isUsableResolverUri(secureDnsCustomUri.trim())
+                    ) {
+                        Text(
+                            "That address can't be used — until it is a valid https resolver, Secure DNS stays off.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (SecureDnsProviders.resolverUri(
+                            SecureDnsState(secureDnsProvider, secureDnsCustomUri)
+                        ) != null
+                    ) {
+                        "On — lookups go to the selected resolver first, with the device DNS as a fallback."
+                    } else {
+                        "Off — pages use the device's normal DNS."
+                    },
+                    fontSize = 12.sp,
+                    color = theme.onSurface.copy(alpha = 0.75f)
+                )
+            }
+
+            SecurityCard(theme) {
+                SecurityTitle("Privacy totals", Icons.Default.Shield, theme)
+                Text(
+                    "$trackersBlockedTotal trackers blocked in total · $trackersBlockedToday today",
+                    color = theme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
+                )
+                Text(
+                    "Counted by the engine across all tabs. The count for the page you are on right now is in the address bar's shield panel.",
+                    color = theme.onSurface.copy(alpha = 0.65f), fontSize = 12.sp
                 )
             }
 

@@ -122,6 +122,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1731,6 +1732,11 @@ class MainActivity : FragmentActivity() {
             val systemDark = isSystemInDarkTheme()
             val darkActive = ThemeController.resolveDark(themeMode, systemDark)
             var wallpaperUri by remember { mutableStateOf<String?>(null) }
+            // Local user profile (1.9.3): name + photo for the homepage
+            // profile icon in all four modes. On-device only, no account.
+            var userProfileName by remember { mutableStateOf("") }
+            var userProfilePhotoUri by remember { mutableStateOf<String?>(null) }
+            var showProfileEditor by remember { mutableStateOf(false) }
             // Current profile's history, feeding address-bar suggestions.
             var historyItems by remember { mutableStateOf<List<HistoryItem>>(emptyList()) }
             LaunchedEffect(Unit) {
@@ -2113,6 +2119,22 @@ class MainActivity : FragmentActivity() {
                         }
                     }
             }
+            // Persists the privacy totals (debounced, same pattern as the
+            // session saver above).
+            LaunchedEffect(Unit) {
+                snapshotFlow {
+                    Triple(trackersBlockedTotal, trackersBlockedToday, trackersBlockedDay)
+                }.collect { (total, today, day) ->
+                    delay(1000)
+                    if (day.isNotBlank()) {
+                        dataStore.edit { prefs ->
+                            prefs[AppSettings.TRACKERS_BLOCKED_TOTAL] = total
+                            prefs[AppSettings.TRACKERS_BLOCKED_TODAY] = today
+                            prefs[AppSettings.TRACKERS_BLOCKED_DAY] = day
+                        }
+                    }
+                }
+            }
             var adBlockerEnabled by remember { mutableStateOf(true) }
             // Protection settings (Settings → Protection / Privacy & Safety).
             // Persisted via AppSettings; applied to the Gecko runtime through
@@ -2122,6 +2144,16 @@ class MainActivity : FragmentActivity() {
             var blockThirdPartyCookies by remember { mutableStateOf(false) }
             var safeBrowsingEnabled by remember { mutableStateOf(true) }
             var clearOnExitEnabled by remember { mutableStateOf(false) }
+            // Advanced Safety (1.9.3): Secure DNS choice (applied to the
+            // Gecko engine through SecureDnsRuntime) and the persisted
+            // privacy totals shown on the Advanced Security screen.
+            var secureDnsProvider by remember {
+                mutableStateOf(com.click.browser.engine.SecureDnsProviders.OFF)
+            }
+            var secureDnsCustomUri by remember { mutableStateOf("") }
+            var trackersBlockedTotal by remember { mutableStateOf(0L) }
+            var trackersBlockedToday by remember { mutableStateOf(0L) }
+            var trackersBlockedDay by remember { mutableStateOf("") }
             // Page transition animation: bumped on every main-frame navigation
             // start; drives a subtle fade+slide over the WebView (never blocks
             // loading, purely visual). Disabled via the Settings toggle.
@@ -3853,11 +3885,39 @@ class MainActivity : FragmentActivity() {
                             loadedProtection
                         )
                     }
+                    // Advanced Safety (1.9.3): Secure DNS choice + privacy
+                    // totals, seeded the same way as Protection above.
+                    secureDnsProvider = com.click.browser.engine.SecureDnsProviders.normalize(
+                        prefs[AppSettings.SECURE_DNS_PROVIDER]
+                    )
+                    secureDnsCustomUri = prefs[AppSettings.SECURE_DNS_CUSTOM_URI] ?: ""
+                    val loadedSecureDns = com.click.browser.engine.SecureDnsState(
+                        provider = secureDnsProvider,
+                        customUri = secureDnsCustomUri
+                    )
+                    com.click.browser.engine.SecureDnsRuntime.update(loadedSecureDns)
+                    com.click.browser.extensions.ExtensionBrowserRuntime.peek()?.let { existingRuntime ->
+                        com.click.browser.engine.SecureDnsRuntime.applyToRuntime(
+                            existingRuntime,
+                            loadedSecureDns
+                        )
+                    }
+                    trackersBlockedDay = prefs[AppSettings.TRACKERS_BLOCKED_DAY]
+                        ?: java.time.LocalDate.now().toString()
+                    trackersBlockedTotal = prefs[AppSettings.TRACKERS_BLOCKED_TOTAL] ?: 0L
+                    trackersBlockedToday =
+                        if (trackersBlockedDay == java.time.LocalDate.now().toString()) {
+                            prefs[AppSettings.TRACKERS_BLOCKED_TODAY] ?: 0L
+                        } else {
+                            0L
+                        }
                     // Accessibility settings.
                     forceZoomEnabled = prefs[AppSettings.FORCE_ZOOM] == true
                     readerModeEnabled = prefs[AppSettings.READER_MODE] == true
                     reducedMotionEnabled = prefs[AppSettings.REDUCED_MOTION] == true
                     wallpaperUri = prefs[AppSettings.WALLPAPER_URI]
+                    userProfileName = prefs[AppSettings.USER_PROFILE_NAME] ?: ""
+                    userProfilePhotoUri = prefs[AppSettings.USER_PROFILE_PHOTO_URI]
                     showOnboarding = prefs[AppSettings.ONBOARDING_COMPLETED] != true
                     onboardingReady = true
                     // Biometric private-tab lock + text scaling.
@@ -5811,6 +5871,8 @@ class MainActivity : FragmentActivity() {
                                         setHomeNewsFeedEnabled(enabled)
                                     },
                                     wallpaperUri = wallpaperUri,
+                                    profileName = userProfileName,
+                                    profilePhotoUri = userProfilePhotoUri,
                                     historyItems = historyItems,
                                     shieldActive = shieldActive,
                                     onV9ShieldClick = { showV9Shield = true },
@@ -5830,7 +5892,7 @@ class MainActivity : FragmentActivity() {
                                     },
                                     onTranslate = { handleFeature(FeatureId.TRANSLATE) },
                                     onReaderMode = { handleFeature(FeatureId.READER) },
-                                    onProfileClick = { showSettings = true },
+                                    onProfileClick = { showProfileEditor = true },
                                     recentlyClosedTabs = RecentlyClosedTabs.list(activeMode),
                                     onReopenRecentTab = { reopenClosedTab(it) },
                                     tabCount = tabs.size,
@@ -5853,6 +5915,29 @@ class MainActivity : FragmentActivity() {
                                     },
                                     remoteSuggestionsEnabled = remoteSuggestionsEnabled
                                     )
+                                    if (showProfileEditor) {
+                                        com.click.browser.ui.screens.ProfileEditorDialog(
+                                            theme = modeTheme,
+                                            initialName = userProfileName,
+                                            initialPhotoUri = userProfilePhotoUri,
+                                            onDismiss = { showProfileEditor = false },
+                                            onSave = { name, photoUri ->
+                                                userProfileName = name
+                                                userProfilePhotoUri = photoUri
+                                                showProfileEditor = false
+                                                scope.launch {
+                                                    dataStore.edit { prefs ->
+                                                        prefs[AppSettings.USER_PROFILE_NAME] = name
+                                                        if (photoUri == null) {
+                                                            prefs.remove(AppSettings.USER_PROFILE_PHOTO_URI)
+                                                        } else {
+                                                            prefs[AppSettings.USER_PROFILE_PHOTO_URI] = photoUri
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
 
@@ -6113,8 +6198,24 @@ class MainActivity : FragmentActivity() {
                                                             },
                                                             onTrackersBlockedChanged = { count ->
                                                                 val update = {
-                                                                    tabs.firstOrNull { it.id == tabId }
-                                                                        ?.trackersBlocked = count
+                                                                    tabs.firstOrNull { it.id == tabId }?.let { tab ->
+                                                                        // Privacy totals (Advanced
+                                                                        // Security screen): accumulate
+                                                                        // only the positive delta — the
+                                                                        // per-tab count resets to 0 at
+                                                                        // every navigation start.
+                                                                        val delta = count - tab.trackersBlocked
+                                                                        tab.trackersBlocked = count
+                                                                        if (delta > 0) {
+                                                                            val todayKey = java.time.LocalDate.now().toString()
+                                                                            if (trackersBlockedDay != todayKey) {
+                                                                                trackersBlockedDay = todayKey
+                                                                                trackersBlockedToday = 0L
+                                                                            }
+                                                                            trackersBlockedTotal += delta
+                                                                            trackersBlockedToday += delta
+                                                                        }
+                                                                    }
                                                                 }
                                                                 if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) update()
                                                                 else runOnUiThread { update() }
@@ -8150,6 +8251,20 @@ class MainActivity : FragmentActivity() {
                                 }
                             }
 
+                            /** Pushes the Secure DNS choice into SecureDnsRuntime
+                             *  and, when a Gecko runtime already exists, into
+                             *  its live TRR settings. Never creates the runtime. */
+                            fun applySecureDnsSettings() {
+                                val state = com.click.browser.engine.SecureDnsState(
+                                    provider = secureDnsProvider,
+                                    customUri = secureDnsCustomUri
+                                )
+                                com.click.browser.engine.SecureDnsRuntime.update(state)
+                                com.click.browser.extensions.ExtensionBrowserRuntime.peek()?.let { existingRuntime ->
+                                    com.click.browser.engine.SecureDnsRuntime.applyToRuntime(existingRuntime, state)
+                                }
+                            }
+
                             // ---- Browser overlay sections ----
                             // The sheets/dialogs below used to sit inline in this Box
                             // and pushed one onCreate lambda past the JVM 64 KB method
@@ -9484,7 +9599,22 @@ class MainActivity : FragmentActivity() {
                                             "https" -> httpsMode = "standard"
                                             "strip_params" -> stripTrackingParams = true
                                         }
-                                    }
+                                    },
+                                    secureDnsProvider = secureDnsProvider,
+                                    secureDnsCustomUri = secureDnsCustomUri,
+                                    onSecureDnsChange = { provider, uri ->
+                                        secureDnsProvider = provider
+                                        secureDnsCustomUri = uri
+                                        applySecureDnsSettings()
+                                        scope.launch {
+                                            dataStore.edit { prefs ->
+                                                prefs[AppSettings.SECURE_DNS_PROVIDER] = provider
+                                                prefs[AppSettings.SECURE_DNS_CUSTOM_URI] = uri
+                                            }
+                                        }
+                                    },
+                                    trackersBlockedTotal = trackersBlockedTotal,
+                                    trackersBlockedToday = trackersBlockedToday
                                 )
                             }
                             // Protection (Settings → Protection): protection
@@ -9555,6 +9685,8 @@ class MainActivity : FragmentActivity() {
                                     jsEnabled = javaScriptEnabledGlobal,
                                     onToggleJs = { javaScriptEnabledGlobal = it },
                                     currentTabEngine = currentTab.engine,
+                                    trackersBlockedToday = trackersBlockedToday,
+                                    trackersBlockedTotal = trackersBlockedTotal,
                                     onClose = { showProtectionSettings = false }
                                 )
                             }
@@ -10346,7 +10478,18 @@ class MainActivity : FragmentActivity() {
                                     initialText = selectedTranslation?.selection?.text.orEmpty(),
                                     selectedTextOnly = selectedTranslation != null,
                                     selectionSessionIdentity = selectedTranslation?.selectionId.orEmpty(),
-                                    selectionWasTruncated = selectedTranslation?.selection?.wasTruncated == true
+                                    selectionWasTruncated = selectedTranslation?.selection?.wasTruncated == true,
+                                    geckoPageTranslateAvailable = selectedTranslation == null &&
+                                        (currentTab.browserSession as? GeckoBrowserTabSession) != null &&
+                                        currentTab.url.startsWith("http"),
+                                    onTranslateGeckoPage = { target ->
+                                        (currentTab.browserSession as? GeckoBrowserTabSession)
+                                            ?.translateActivePage(target)
+                                    },
+                                    onRestoreGeckoPage = {
+                                        (currentTab.browserSession as? GeckoBrowserTabSession)
+                                            ?.restoreOriginalPage()
+                                    }
                                 )
                             }
                             // Long-press context menu (links + images). Every action
@@ -11596,6 +11739,78 @@ class MainActivity : FragmentActivity() {
                                 // 7. DevTools lives in a dismissible bottom sheet now
                                 // (see overlay screens below) — the website is never
                                 // covered by a fixed panel.
+                            }
+
+                            // Auto page-translate bar (Prince, 2 Dec 2026):
+                            // GeckoView's on-device engine detects the page
+                            // language — this bar offers one-tap translation
+                            // into the saved target language (default
+                            // English, per Prince's choice), and translates
+                            // on its own when "Auto-translate web pages" is
+                            // on in the Translate sheet. Translation happens
+                            // on the device; no page text leaves the phone.
+                            val activeGeckoTabSession =
+                                currentTab.browserSession as? GeckoBrowserTabSession
+                            var activeTranslateState by remember {
+                                mutableStateOf(PageTranslateState())
+                            }
+                            LaunchedEffect(currentTab.id, activeGeckoTabSession) {
+                                activeTranslateState = PageTranslateState()
+                                activeGeckoTabSession?.pageTranslateState?.collect {
+                                    activeTranslateState = it
+                                }
+                            }
+                            val translatePrefs by dataStore.data.map { prefs ->
+                                (prefs[AppSettings.TRANSLATE_TARGET]
+                                    ?.takeIf { it.isNotBlank() } ?: "en") to
+                                    (prefs[AppSettings.TRANSLATE_AUTO] == true)
+                            }.collectAsState(initial = "en" to false)
+                            val translateTargetLang = translatePrefs.first
+                            val translateAutoEnabled = translatePrefs.second
+                            LaunchedEffect(
+                                activeTranslateState.detectedLanguageTag,
+                                translateTargetLang,
+                                translateAutoEnabled,
+                                currentTab.id
+                            ) {
+                                if (translateAutoEnabled &&
+                                    !activeTranslateState.isTranslated &&
+                                    !activeTranslateState.isBusy &&
+                                    pageTranslateOfferTag(
+                                        activeTranslateState.detectedLanguageTag,
+                                        translateTargetLang
+                                    ) != null
+                                ) {
+                                    activeGeckoTabSession?.translateActivePage(
+                                        translateTargetLang
+                                    )
+                                }
+                            }
+                            var translateBarDismissedKey by remember {
+                                mutableStateOf<String?>(null)
+                            }
+                            val translateBarKey = "${currentTab.id}|${currentTab.url}"
+                            if (!showOverlays && !immersiveMode && !videoFullscreenActive &&
+                                activeGeckoTabSession != null &&
+                                currentTab.url.startsWith("http") &&
+                                translateBarDismissedKey != translateBarKey
+                            ) {
+                                com.click.browser.ui.screens.TranslateOfferBar(
+                                    theme = theme,
+                                    state = activeTranslateState,
+                                    targetLanguageTag = translateTargetLang,
+                                    onTranslate = {
+                                        activeGeckoTabSession.translateActivePage(
+                                            translateTargetLang
+                                        )
+                                    },
+                                    onRestore = {
+                                        activeGeckoTabSession.restoreOriginalPage()
+                                    },
+                                    onDismiss = {
+                                        translateBarDismissedKey = translateBarKey
+                                    }
+                                )
                             }
 
                             // Browsing bottom bar (Prince, 30 Nov 2026 —

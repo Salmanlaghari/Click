@@ -265,6 +265,8 @@ fun ClickHomeScreen(
     homeNewsFeedEnabled: Boolean,
     onHomeNewsFeedEnabledChange: (Boolean) -> Unit,
     wallpaperUri: String? = null,
+    profileName: String = "",
+    profilePhotoUri: String? = null,
     shieldActive: Boolean = false,
     onNavigate: (String) -> Unit,
     onOpenAiChat: () -> Unit,
@@ -381,6 +383,8 @@ fun ClickHomeScreen(
                     adBlockStatusLabel = adBlockStatusLabel,
                     adBlockStatusActive = adBlockStatusActive,
                     neon = false,
+                    profileName = profileName,
+                    profilePhotoUri = profilePhotoUri,
                     onProfileClick = onProfileClick
                 )
             }
@@ -395,6 +399,20 @@ fun ClickHomeScreen(
                     historyItems = historyItems,
                     remoteSuggestionsEnabled = remoteSuggestionsEnabled
                 )
+                // No greeting row in Power (Prince's top-bar rule), but the
+                // profile icon belongs on every mode's homepage (1.9.3).
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    ProfileAvatar(
+                        theme = theme,
+                        profileName = profileName,
+                        profilePhotoUri = profilePhotoUri,
+                        neon = false,
+                        onProfileClick = onProfileClick
+                    )
+                }
                 BookmarksBar(theme = theme, onNavigate = onNavigate)
             }
             BrowserMode.DEVELOPER -> {
@@ -408,6 +426,19 @@ fun ClickHomeScreen(
                     historyItems = historyItems,
                     remoteSuggestionsEnabled = remoteSuggestionsEnabled
                 )
+                // Developer has no greeting row either; same profile row.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    ProfileAvatar(
+                        theme = theme,
+                        profileName = profileName,
+                        profilePhotoUri = profilePhotoUri,
+                        neon = false,
+                        onProfileClick = onProfileClick
+                    )
+                }
             }
         }
 
@@ -615,6 +646,8 @@ private fun HomeTopRow(
     adBlockStatusLabel: String,
     adBlockStatusActive: Boolean,
     neon: Boolean,
+    profileName: String = "",
+    profilePhotoUri: String? = null,
     onProfileClick: () -> Unit
 ) {
     Row(
@@ -658,22 +691,109 @@ private fun HomeTopRow(
         }
 
         // Profile remains one tap away, in the same position as the approved design.
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(listOf(theme.primary.copy(alpha = 0.5f), theme.secondary.copy(alpha = 0.5f)))
-                )
-                .border(1.5.dp, if (neon) theme.glow else theme.primary.copy(alpha = 0.4f), CircleShape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onProfileClick() },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.Person, contentDescription = "Profile", tint = Color.White, modifier = Modifier.size(20.dp))
+        ProfileAvatar(
+            theme = theme,
+            profileName = profileName,
+            profilePhotoUri = profilePhotoUri,
+            neon = neon,
+            onProfileClick = onProfileClick
+        )
+    }
+}
+
+/**
+ * The homepage profile icon (all four modes): the user's local profile
+ * photo when one is set, else the first letter of their profile name on
+ * the mode gradient, else the generic person icon. Local profile only —
+ * Click has no account system (Prince's choice, 1.9.3).
+ */
+@Composable
+internal fun ProfileAvatar(
+    theme: ModeTheme,
+    profileName: String,
+    profilePhotoUri: String?,
+    neon: Boolean,
+    onProfileClick: () -> Unit
+) {
+    val context = LocalContext.current
+    var photoBitmap by remember(profilePhotoUri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(profilePhotoUri) {
+        photoBitmap = withContext(Dispatchers.IO) {
+            profilePhotoUri?.let { decodeProfileAvatarBitmap(context, it) }
         }
+    }
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(
+                Brush.linearGradient(listOf(theme.primary.copy(alpha = 0.5f), theme.secondary.copy(alpha = 0.5f)))
+            )
+            .border(1.5.dp, if (neon) theme.glow else theme.primary.copy(alpha = 0.4f), CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onProfileClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        val photo = photoBitmap
+        val initial = profileName.trim().firstOrNull()?.uppercaseChar()
+        when {
+            photo != null -> Image(
+                bitmap = photo.asImageBitmap(),
+                contentDescription = "Profile",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            initial != null -> Text(
+                initial.toString(),
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
+            )
+            else -> Icon(
+                Icons.Default.Person,
+                contentDescription = "Profile",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+/** Decodes a square, avatar-sized bitmap from a content URI. Call on IO. */
+internal fun decodeProfileAvatarBitmap(context: android.content.Context, uriString: String): Bitmap? {
+    return try {
+        val uri = android.net.Uri.parse(uriString)
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            android.graphics.BitmapFactory.decodeStream(input, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val target = 256
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target) {
+            sample *= 2
+        }
+        val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = context.contentResolver.openInputStream(uri)?.use { input ->
+            android.graphics.BitmapFactory.decodeStream(input, null, options)
+        } ?: return null
+        val side = minOf(decoded.width, decoded.height)
+        val cropped = android.graphics.Bitmap.createBitmap(
+            decoded,
+            (decoded.width - side) / 2,
+            (decoded.height - side) / 2,
+            side,
+            side
+        )
+        if (side > target) {
+            android.graphics.Bitmap.createScaledBitmap(cropped, target, target, true)
+        } else {
+            cropped
+        }
+    } catch (_: Exception) {
+        null
     }
 }
 

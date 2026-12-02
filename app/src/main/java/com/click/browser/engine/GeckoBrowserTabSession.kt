@@ -16,9 +16,14 @@ import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.TranslationsController
 import org.mozilla.geckoview.WebResponse
 import com.click.browser.extensions.NormalTabExtensionRouter
 import java.util.ArrayDeque
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Stable Gecko storage partition identifier for [mode].
@@ -100,6 +105,39 @@ internal fun isSpuriousBlankUrlReport(reported: String, currentTabUrl: String): 
     (reported.isBlank() || reported.equals("about:blank", ignoreCase = true)) &&
         (currentTabUrl.startsWith("http://", ignoreCase = true) ||
             currentTabUrl.startsWith("https://", ignoreCase = true))
+
+/**
+ * Snapshot of one Gecko tab's page-translation state, fed by GeckoView's
+ * on-device translations engine (Prince's report, 2 Dec 2026: a Vietnamese
+ * page opened in Click and nothing offered to translate it — the older
+ * ML Kit sheet only ever worked on WebView tabs, so Gecko pages had no
+ * page translation at all). The engine detects the page language and
+ * translates entirely on the device; no page text leaves the phone.
+ */
+internal data class PageTranslateState(
+    /** BCP-47 tag of the page's detected language, null until detected. */
+    val detectedLanguageTag: String? = null,
+    val isTranslated: Boolean = false,
+    val translatedFromTag: String? = null,
+    val isBusy: Boolean = false,
+    val error: String? = null
+)
+
+/**
+ * The language tag a translate offer should be shown for, or null when no
+ * offer makes sense: nothing detected yet, an unknown tag, or the page is
+ * already in the target language (compared loosely, so "en" and "en-US"
+ * count as the same language).
+ */
+internal fun pageTranslateOfferTag(detectedTag: String?, targetTag: String): String? {
+    val doc = detectedTag?.trim()?.lowercase().orEmpty()
+    if (doc.isBlank() || doc == "und") return null
+    val target = targetTag.trim().lowercase()
+    if (target.isBlank()) return doc
+    val sameLanguage = doc == target ||
+        doc.startsWith("$target-") || target.startsWith("$doc-")
+    return if (sameLanguage) null else doc
+}
 
 /**
  * Whether the session's initial-URL load re-displays a page its tab already
@@ -235,6 +273,55 @@ internal class GeckoBrowserTabSession(
      *  session; reset at every main navigation so it is always this page's
      *  number (feeds the site-info panel's "Trackers blocked" chip). */
     @Volatile private var trackersBlockedCount = 0
+
+    /** Page-translation state for this session, driven by the engine's
+     *  translations delegate below; the UI collects it to show the
+     *  translate offer bar for the active tab. */
+    private val _pageTranslateState = MutableStateFlow(PageTranslateState())
+    val pageTranslateState: StateFlow<PageTranslateState> = _pageTranslateState.asStateFlow()
+
+    private val translationsDelegate =
+        object : TranslationsController.SessionTranslation.Delegate {
+            override fun onOfferTranslate(
+                session: GeckoSession,
+                detectedLanguages: TranslationsController.SessionTranslation.DetectedLanguages
+            ) {
+                val doc = detectedLanguages.docLangTag
+                    ?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+                _pageTranslateState.update {
+                    it.copy(detectedLanguageTag = doc, error = null)
+                }
+            }
+
+            override fun onExpectedTranslate(session: GeckoSession, languageTag: String) {
+                val doc = languageTag.trim().lowercase().takeIf { it.isNotBlank() }
+                if (doc != null) {
+                    _pageTranslateState.update { it.copy(detectedLanguageTag = doc) }
+                }
+            }
+
+            override fun onTranslationStateChange(
+                session: GeckoSession,
+                state: TranslationsController.SessionTranslation.TranslationState
+            ) {
+                val pair = state.requestedTranslationPair
+                _pageTranslateState.update { current ->
+                    current.copy(
+                        detectedLanguageTag = state.detectedLanguages?.docLangTag
+                            ?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+                            ?: current.detectedLanguageTag,
+                        isTranslated = pair != null && state.error == null,
+                        translatedFromTag = pair?.fromLanguage,
+                        isBusy = if (pair != null || state.error != null) {
+                            false
+                        } else {
+                            current.isBusy
+                        },
+                        error = state.error
+                    )
+                }
+            }
+        }
     @Volatile private var latestSessionState: String? = initialSessionState
     @Volatile private var rendererRecoveryRequired = false
     @Volatile private var rendererRecoveryInProgress = false
@@ -325,6 +412,10 @@ internal class GeckoBrowserTabSession(
             DesktopLayoutPolicy.geckoViewportMode(wideLayoutForUrl(initialUrl))
         )
         session.setPermissionDelegate(devicePermissionDelegate)
+        // On-device page translation (GeckoView translations engine): the
+        // delegate feeds pageTranslateState, which the UI turns into the
+        // translate offer bar for this tab.
+        session.setTranslationsSessionDelegate(translationsDelegate)
         session.setPromptDelegate(object : GeckoSession.PromptDelegate {
             override fun onLoginSave(
                 session: GeckoSession,
@@ -363,6 +454,10 @@ internal class GeckoBrowserTabSession(
                             previewGeneration += 1
                             pendingPreviewGeneration = null
                             completedPreviewGeneration = null
+                            // A genuinely new page: translation state
+                            // belonged to the old page — the engine
+                            // re-detects and re-offers for the new one.
+                            _pageTranslateState.value = PageTranslateState()
                         }
                         lastKnownPageUrl = reported
                         navigationTracker.updateCurrentUrl(reported)
@@ -770,6 +865,65 @@ internal class GeckoBrowserTabSession(
                 currentGeneration = previewGeneration,
                 isIncognito = isIncognito
             )
+
+    /**
+     * Translate this tab's current page into [targetLanguage] with the
+     * engine's on-device translations. The language model downloads on
+     * first use (downloadModel = true); progress and the outcome arrive
+     * through [pageTranslateState].
+     */
+    fun translateActivePage(targetLanguage: String) {
+        val from = _pageTranslateState.value.detectedLanguageTag ?: return
+        val target = targetLanguage.trim().lowercase()
+        if (target.isBlank() || pageTranslateOfferTag(from, target) == null) return
+        _pageTranslateState.update { it.copy(isBusy = true, error = null) }
+        try {
+            val options = TranslationsController.SessionTranslation.TranslationOptions
+                .Builder()
+                .downloadModel(true)
+                .build()
+            session.sessionTranslation.translate(from, target, options).then(
+                object : GeckoResult.OnValueListener<Void, Void> {
+                    override fun onValue(value: Void?): GeckoResult<Void>? {
+                        _pageTranslateState.update { it.copy(isBusy = false) }
+                        return null
+                    }
+                },
+                object : GeckoResult.OnExceptionListener<Void> {
+                    override fun onException(exception: Throwable): GeckoResult<Void>? {
+                        _pageTranslateState.update {
+                            it.copy(
+                                isBusy = false,
+                                error = "Translation failed. Check your connection and try again."
+                            )
+                        }
+                        return null
+                    }
+                }
+            )
+        } catch (e: Exception) {
+            _pageTranslateState.update {
+                it.copy(
+                    isBusy = false,
+                    error = "Page translation isn't available for this page."
+                )
+            }
+        }
+    }
+
+    /** Restore the page to its original, pre-translation state. */
+    fun restoreOriginalPage() {
+        try {
+            session.sessionTranslation.restoreOriginalPage()
+            _pageTranslateState.update {
+                it.copy(isTranslated = false, translatedFromTag = null, error = null)
+            }
+        } catch (e: Exception) {
+            _pageTranslateState.update {
+                it.copy(error = "Couldn't restore the original page.")
+            }
+        }
+    }
 
     override fun canGoBack(): Boolean = canBack
     override fun goBack() {
