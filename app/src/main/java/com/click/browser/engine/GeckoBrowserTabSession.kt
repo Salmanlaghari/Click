@@ -298,10 +298,15 @@ internal class GeckoBrowserTabSession(
                 // language preference); state follows.
             }
 
+            // NOTE: the state parameter is @Nullable in the GV 153 AAR
+            // (verified from the class file) — declaring it non-null
+            // makes this override match nothing, which is what failed
+            // the third CI build. A null state carries no information.
             override fun onTranslationStateChange(
                 session: GeckoSession,
-                state: TranslationsController.SessionTranslation.TranslationState
+                state: TranslationsController.SessionTranslation.TranslationState?
             ) {
+                if (state == null) return
                 val pair = state.requestedTranslationPair
                 _pageTranslateState.update { current ->
                     current.copy(
@@ -890,7 +895,7 @@ internal class GeckoBrowserTabSession(
                 _pageTranslateState.update {
                     it.copy(
                         isBusy = false,
-                        error = "Translation is not available for this page."
+                        error = "Translation is not available."
                     )
                 }
                 return

@@ -30,7 +30,7 @@ import java.util.Locale
 /** Display name for a BCP-47 language tag, e.g. "vi" -> "Vietnamese". */
 internal fun translateLanguageDisplayName(tag: String): String {
     val normalized = tag.trim().lowercase()
-    if (normalized.isBlank()) return tag
+    if (normalized.isBlank()) return "Unknown"
     fun displayName(candidate: String): String = runCatching {
         Locale.forLanguageTag(candidate).getDisplayLanguage(Locale.ENGLISH)
     }.getOrNull().orEmpty()
