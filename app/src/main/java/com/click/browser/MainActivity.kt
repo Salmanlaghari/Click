@@ -42,7 +42,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -84,7 +83,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -8196,38 +8194,6 @@ class MainActivity : FragmentActivity() {
                                                 )
                                             }
                                         }
-                                        val edgeSwipeScope = rememberCoroutineScope()
-                                        // Left-edge drawer swipe (Prince, 2026-12-03 — his pick
-                                        // after the full-surface gesture misfired on scroll): only a
-                                        // deliberate, horizontal-dominant drag that STARTS inside
-                                        // this 24dp strip opens the drawer. Ordinary page scrolling
-                                        // starts elsewhere on the screen and can never reach this
-                                        // detector; the drawer's own full-surface gesture stays OFF.
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.CenterStart)
-                                                .fillMaxHeight()
-                                                .width(24.dp)
-                                                .pointerInput(Unit) {
-                                                    var totalDx = 0f
-                                                    var totalDy = 0f
-                                                    var fired = false
-                                                    detectDragGestures(
-                                                        onDragStart = { totalDx = 0f; totalDy = 0f; fired = false },
-                                                        onDrag = { change, dragAmount ->
-                                                            totalDx += dragAmount.x
-                                                            totalDy += dragAmount.y
-                                                            if (!fired && totalDx > 40.dp.toPx() &&
-                                                                totalDx > kotlin.math.abs(totalDy) * 1.5f
-                                                            ) {
-                                                                fired = true
-                                                                change.consume()
-                                                                edgeSwipeScope.launch { drawerState.open() }
-                                                            }
-                                                        }
-                                                    )
-                                                }
-                                        )
                                     }
                                     }
                                     } // PageTransitionWrapper
