@@ -5808,7 +5808,7 @@ class MainActivity : FragmentActivity() {
                                                     },
                                                     onSettingsClick = { showSettings = true },
                                                     // 2026 style: sidebar (drawer) accessible from top bar.
-                                                    onDrawerClick = { scope.edgeSwipeScope.launch { drawerState.open() } },
+                                                    onDrawerClick = { scope.launch { drawerState.open() } },
                                                     onModeChange = { mode ->
                                                         if (activeMode != mode) {
                                                             pendingModeSwitch = mode
@@ -11492,7 +11492,7 @@ class MainActivity : FragmentActivity() {
                                     },
                                     onOpenFeaturesDrawer = {
                                         showBrowserMenu = false
-                                        scope.edgeSwipeScope.launch { drawerState.open() }
+                                        scope.launch { drawerState.open() }
                                     },
                                     onNewTab = {
                                         showBrowserMenu = false
@@ -12052,7 +12052,7 @@ class MainActivity : FragmentActivity() {
                                     // the three placements): one tap on a web
                                     // page opens the features drawer, beside
                                     // the restored side swipe.
-                                    onFeatures = { scope.edgeSwipeScope.launch { drawerState.open() } },
+                                    onFeatures = { scope.launch { drawerState.open() } },
                                     onExtensions = { requestExtensionsForTab(currentTab) },
                                     onTabs = { showTabsManager = true },
                                     onMenu = { showBrowserMenu = true }
