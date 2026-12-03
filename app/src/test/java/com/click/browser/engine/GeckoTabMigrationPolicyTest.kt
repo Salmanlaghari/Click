@@ -78,21 +78,56 @@ class GeckoTabMigrationPolicyTest {
         )
     }
 
+    // Engine policy (Prince's order, 2026-12-03): Simple regular tabs run
+    // on the system Chromium (WebView); every other profile's regular tabs
+    // and ALL private tabs run on GeckoView.
     @Test
-    fun regularAndPrivateTabsBothDefaultToGecko() {
-        assertEquals(BrowserTabEngine.GECKOVIEW, defaultBrowserTabEngine(isIncognito = false))
-        assertEquals(BrowserTabEngine.GECKOVIEW, defaultBrowserTabEngine(isIncognito = true))
-    }
-
-    @Test
-    fun legacyNormalWebViewSessionRestoresInGeckoView() {
+    fun simpleRegularTabsDefaultToWebViewOtherModesToGecko() {
         assertEquals(
-            BrowserTabEngine.GECKOVIEW,
-            migrateRestoredRegularTabEngine(BrowserTabEngine.WEBVIEW)
+            BrowserTabEngine.WEBVIEW,
+            defaultBrowserTabEngine(BrowserMode.SIMPLE, isIncognito = false)
         )
         assertEquals(
             BrowserTabEngine.GECKOVIEW,
-            migrateRestoredRegularTabEngine(BrowserTabEngine.GECKOVIEW)
+            defaultBrowserTabEngine(BrowserMode.ADVANCED, isIncognito = false)
+        )
+        assertEquals(
+            BrowserTabEngine.GECKOVIEW,
+            defaultBrowserTabEngine(BrowserMode.DEVELOPER, isIncognito = false)
+        )
+        assertEquals(
+            BrowserTabEngine.GECKOVIEW,
+            defaultBrowserTabEngine(BrowserMode.HACK, isIncognito = false)
+        )
+    }
+
+    @Test
+    fun privateTabsDefaultToGeckoInEveryMode() {
+        for (mode in BrowserMode.entries) {
+            assertEquals(
+                BrowserTabEngine.GECKOVIEW,
+                defaultBrowserTabEngine(mode, isIncognito = true)
+            )
+        }
+    }
+
+    @Test
+    fun restoredRegularTabsTakeTheirProfilesDefaultEngine() {
+        assertEquals(
+            BrowserTabEngine.WEBVIEW,
+            migrateRestoredRegularTabEngine(BrowserTabEngine.WEBVIEW, BrowserMode.SIMPLE)
+        )
+        assertEquals(
+            BrowserTabEngine.WEBVIEW,
+            migrateRestoredRegularTabEngine(BrowserTabEngine.GECKOVIEW, BrowserMode.SIMPLE)
+        )
+        assertEquals(
+            BrowserTabEngine.GECKOVIEW,
+            migrateRestoredRegularTabEngine(BrowserTabEngine.WEBVIEW, BrowserMode.ADVANCED)
+        )
+        assertEquals(
+            BrowserTabEngine.GECKOVIEW,
+            migrateRestoredRegularTabEngine(BrowserTabEngine.GECKOVIEW, BrowserMode.ADVANCED)
         )
     }
 

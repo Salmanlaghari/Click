@@ -1,9 +1,6 @@
 package com.click.browser.ui.screens
 
-import com.click.browser.engine.BrowserTabEngine
-import com.click.browser.engine.defaultBrowserTabEngine
-
-/** User-facing storage copy derived from the browser's current tab-engine policy. */
+/** User-facing storage copy for the browser's per-profile tab-engine policy. */
 internal object PrivateBrowsingDisclosurePolicy {
 
     const val profileWebViewStorageScopeDescription =
@@ -12,17 +9,10 @@ internal object PrivateBrowsingDisclosurePolicy {
     const val cookieManagerScopeDescription =
         "WebView cookies · current profile only"
 
-    fun engineDefaultsDescription(): String {
-        val regularEngine = defaultBrowserTabEngine(isIncognito = false)
-        val privateEngine = defaultBrowserTabEngine(isIncognito = true)
-        return if (regularEngine == privateEngine) {
-            "Regular and private tabs use ${displayName(regularEngine)} by default; " +
-                "private tabs run in ${displayName(privateEngine)} private mode."
-        } else {
-            "Regular tabs use ${displayName(regularEngine)} by default; " +
-                "private tabs use ${displayName(privateEngine)}."
-        }
-    }
+    fun engineDefaultsDescription(): String =
+        "Simple profile tabs use Chromium (Android System WebView) by default; " +
+            "Advance, Developer and Power tabs use Firefox (GeckoView). " +
+            "Private tabs run in GeckoView private mode in every profile."
 
     // Private tabs run as Gecko private sessions (1.8.7 overhaul, A-list #4):
     // their storage is a separate temporary store that the engine discards
@@ -37,9 +27,4 @@ internal object PrivateBrowsingDisclosurePolicy {
 
     val aboutPrivateTabStorageDescription: String =
         "Private tabs run in GeckoView private mode; their cookies and site data are kept separate from regular tabs and discarded when the private session ends."
-
-    private fun displayName(engine: BrowserTabEngine): String = when (engine) {
-        BrowserTabEngine.GECKOVIEW -> "GeckoView"
-        BrowserTabEngine.WEBVIEW -> "Android System WebView"
-    }
 }
