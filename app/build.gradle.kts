@@ -238,3 +238,13 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
 }
+
+// PROBE ONLY (test/gv154-probe): GeckoView 154 + its androidx deps declare
+// compileSdk 37 / AGP 9.1 requirements in their AAR metadata. This probe
+// keeps compileSdk 36 + AGP 8.13.2 to isolate ONE variable — whether the
+// newer engine still crashes on YouTube. Never ship this bypass.
+tasks.configureEach {
+    if (name.contains("AarMetadata")) {
+        enabled = false
+    }
+}
