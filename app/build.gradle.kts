@@ -11,6 +11,18 @@ android {
     namespace = "com.click.browser"
     compileSdk = 36
 
+    // Built-in WebExtensions (preinstalled add-ons, WebRTC guard, DevTools
+    // bridge) are read by GeckoView directly from the APK's assets and
+    // cannot be opened when AAPT deflates them — ensureBuiltIn fails with
+    // "Extension is invalid" (seen on device, 2026-12-03). Keep their file
+    // types stored uncompressed so Gecko can read them in place.
+    androidResources {
+        noCompress += listOf(
+            "json", "js", "html", "css", "txt", "dat", "wasm", "svg", "md",
+            "properties", "xml"
+        )
+    }
+
     // Release signing for Play closed testing.
     // Reads GitHub Secrets-provided env vars (CLICK_KEYSTORE_FILE must point at a .p12 file).
     // NEVER commit a keystore, password, or keystore.properties with real values.
