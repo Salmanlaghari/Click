@@ -4089,7 +4089,14 @@ class MainActivity : FragmentActivity() {
                 val openerTabId = currentTab.openerTabId
                 val openerStillOpen = openerTabId != null &&
                     tabs.any { it.id == openerTabId }
-                when (webPageBackAction(canCurrentTabGoBack, openerStillOpen)) {
+                // Read the session's history state LIVE at press time
+                // (Chrome parity, Prince 2026-12-03): the composed snapshot
+                // can lag a step behind a just-finished navigation, which
+                // made the phone's back button feel dead or dump the tab
+                // Home. The live session answer is the truth.
+                val liveCanGoBack = currentTab.browserSession?.canGoBack()
+                    ?: canCurrentTabGoBack
+                when (webPageBackAction(liveCanGoBack, openerStillOpen)) {
                     WebPageBackAction.IN_TAB ->
                         currentTab.browserSession.goBackIfPossible()
                     WebPageBackAction.RETURN_TO_OPENER -> {
@@ -4841,14 +4848,13 @@ class MainActivity : FragmentActivity() {
             MaterialTheme(colorScheme = themeColors) {
                 ModalNavigationDrawer(
                     drawerState = drawerState,
-                    // Gestures OFF: the drawer opens from the hamburger/menu
-                    // button only. The left-edge swipe was restored on
-                    // 2026-11-21, but Prince reported on 2026-11-28 that the
-                    // side options keep sliding in while he scrolls pages
-                    // down — the same misfire that disabled it on 2026-10-08.
-                    // A drawer that interrupts reading is worse than one
-                    // extra tap, so the swipe stays off.
-                    gesturesEnabled = false,
+                    // Gestures ON (Prince, 2026-12-03): the side swipe that
+                    // opens the features drawer on a web page is restored —
+                    // he reopened the 2026-11-29 button-only decision and
+                    // asked for the swipe back on the page, alongside the
+                    // button. The drawer also opens from the home top-bar
+                    // hamburger and the browser menu's All Features row.
+                    gesturesEnabled = true,
                     drawerContent = {
                         ModalDrawerSheet(
                             modifier = Modifier.width(300.dp),
@@ -11387,6 +11393,10 @@ class MainActivity : FragmentActivity() {
                                     onHome = {
                                         showBrowserMenu = false
                                         selectOrCreateHomeTab()
+                                    },
+                                    onOpenFeaturesDrawer = {
+                                        showBrowserMenu = false
+                                        scope.launch { drawerState.open() }
                                     },
                                     onNewTab = {
                                         showBrowserMenu = false

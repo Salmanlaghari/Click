@@ -14,6 +14,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -972,13 +977,35 @@ private fun SmartSearchBar(
     Surface(
         shape = barShape,
         color = theme.surface,
+        // Premium 3D bar (Prince, 2026-12-03): a light-catching gradient
+        // edge, a real drop shadow and a gloss sheen inside — the flat
+        // outline read as a wireframe next to the browsers he compares with.
+        shadowElevation = 6.dp,
         border = androidx.compose.foundation.BorderStroke(
-            1.5.dp, theme.onSurface.copy(alpha = 0.12f)
+            1.5.dp,
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.38f),
+                    theme.onSurface.copy(alpha = 0.12f),
+                    Color.Black.copy(alpha = 0.18f)
+                )
+            )
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = barVerticalPadding, bottom = barVerticalPadding),
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.10f),
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.05f)
+                        )
+                    ),
+                    barShape
+                )
+                .padding(start = 6.dp, end = 4.dp, top = barVerticalPadding, bottom = barVerticalPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             SearchEngineBadge(
@@ -1288,6 +1315,21 @@ private fun QuickSitesGrid(
     var showAddDialog by remember(mode) { mutableStateOf(false) }
     var manageSite by remember(mode) { mutableStateOf<QuickSiteDef?>(null) }
 
+    // Animated-type icons (Prince, 2026-12-03): the speed-dial tiles
+    // gently breathe on a slow wave, phase-shifted per tile so the row
+    // ripples instead of pulsing in lockstep. The value is read inside
+    // graphicsLayer (draw phase), so the wave never recomposes the grid.
+    val pulseTransition = rememberInfiniteTransition(label = "quickSitePulse")
+    val pulseState = pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "quickSitePulseValue"
+    )
+
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val columns = QuickSitesGridPolicy.columnsFor(
             availableWidthDp = maxWidth.value,
@@ -1297,12 +1339,15 @@ private fun QuickSitesGrid(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // null entry = the trailing "Add" tile.
             val tiles: List<QuickSiteDef?> = sites + listOf(null)
+            var tileIndex = -1
             tiles.chunked(columns).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     row.forEach { site ->
+                        tileIndex += 1
+                        val myTileIndex = tileIndex
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
@@ -1321,6 +1366,15 @@ private fun QuickSitesGrid(
                             Box(
                                 modifier = Modifier
                                     .size(52.dp)
+                                    .shadow(5.dp, RoundedCornerShape(14.dp))
+                                    .graphicsLayer {
+                                        val wave = kotlin.math.sin(
+                                            pulseState.value * 6.2831855f + myTileIndex * 0.65f
+                                        )
+                                        val sc = if (site == null) 1f else 1f + 0.045f * wave.toFloat()
+                                        scaleX = sc
+                                        scaleY = sc
+                                    }
                                     .clip(RoundedCornerShape(14.dp))
                                     .then(
                                         if (isAdd) Modifier.border(1.5.dp, onSurface.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
@@ -2961,9 +3015,20 @@ fun CompactBrowseBar(
                 Surface(
                     shape = barShape,
                     color = theme.surfaceVariant,
-                    shadowElevation = 2.dp,
+                    // Premium 3D pill (Prince, 2026-12-03): gradient edge
+                    // that catches light at the top, deeper shadow, gloss
+                    // sheen inside — same locked content (shield, site
+                    // name, reload), richer body.
+                    shadowElevation = 6.dp,
                     border = androidx.compose.foundation.BorderStroke(
-                        1.dp, theme.primary.copy(alpha = 0.28f)
+                        1.dp,
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.40f),
+                                theme.primary.copy(alpha = 0.30f),
+                                Color.Black.copy(alpha = 0.22f)
+                            )
+                        )
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2972,6 +3037,16 @@ fun CompactBrowseBar(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.12f),
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.06f)
+                                    )
+                                ),
+                                barShape
+                            )
                             .padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

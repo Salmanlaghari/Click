@@ -64,6 +64,7 @@ fun BrowserMenuSheet(
             emptySet()
         ),
     onHome: () -> Unit,
+    onOpenFeaturesDrawer: () -> Unit = {},
     onNewTab: () -> Unit,
     onNewPrivateTab: () -> Unit,
     onOpenTabSwitcher: () -> Unit,
@@ -106,6 +107,18 @@ fun BrowserMenuSheet(
                     icon = Icons.Default.Home,
                     label = "Home",
                     onClick = onHome
+                )
+            }
+            item(key = "features") {
+                // The features drawer must be reachable from a web page too
+                // (Prince, 2026-12-03): its button lives on the home top
+                // bar, so without this row the drawer — and every feature
+                // in it — was unreachable while browsing.
+                MenuRow(
+                    theme = theme,
+                    icon = Icons.Default.Apps,
+                    label = "All Features",
+                    onClick = onOpenFeaturesDrawer
                 )
             }
             val items = MenuCustomization.filterItemsForMode(
