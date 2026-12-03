@@ -133,7 +133,10 @@ fun AddressesScreen(
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            if (actionError != null) {
+            // Local val: a delegated state var can't be smart-cast, so the
+            // banner binds the message once instead of using !! (Kilo, PR #282).
+            val actionErrorMessage = actionError
+            if (actionErrorMessage != null) {
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(
@@ -152,7 +155,7 @@ fun AddressesScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            actionError!!,
+                            actionErrorMessage,
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.weight(1f)

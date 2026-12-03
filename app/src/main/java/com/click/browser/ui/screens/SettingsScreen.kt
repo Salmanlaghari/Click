@@ -682,9 +682,15 @@ fun SettingsScreen(
                     val iconScope = rememberCoroutineScope()
                     fun pickIcon(choice: com.click.browser.engine.AppIconManager.IconChoice) {
                         if (choice.id != currentIconId) {
-                            appIconChoice = choice.id
                             iconScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                com.click.browser.engine.AppIconManager.apply(context, choice)
+                                // Selection updates only after the switch
+                                // actually succeeds — a failed PackageManager
+                                // call must not leave the UI claiming an icon
+                                // that was never applied (Kilo, PR #282).
+                                try {
+                                    com.click.browser.engine.AppIconManager.apply(context, choice)
+                                    appIconChoice = choice.id
+                                } catch (_: Exception) { }
                             }
                         }
                     }
