@@ -4878,13 +4878,17 @@ class MainActivity : FragmentActivity() {
             MaterialTheme(colorScheme = themeColors) {
                 ModalNavigationDrawer(
                     drawerState = drawerState,
-                    // Gestures ON (Prince, 2026-12-03): the side swipe that
-                    // opens the features drawer on a web page is restored —
-                    // he reopened the 2026-11-29 button-only decision and
-                    // asked for the swipe back on the page, alongside the
-                    // button. The drawer also opens from the home top-bar
-                    // hamburger and the browser menu's All Features row.
-                    gesturesEnabled = true,
+                    // Gestures OFF — settled for good (Prince, 2026-12-03,
+                    // device test): the full-surface drawer gesture competes
+                    // with GeckoView's own touch handling, which does not
+                    // join Compose nested scrolling, so ordinary downward
+                    // page scrolls kept dragging the drawer in — the exact
+                    // misfire he reported on 2026-11-28, and again within
+                    // minutes of the 2026-12-03 restore. The drawer opens
+                    // from the bottom bar's Features button (present on web
+                    // pages too), the home top-bar hamburger, and the
+                    // browser menu's All Features row.
+                    gesturesEnabled = false,
                     drawerContent = {
                         ModalDrawerSheet(
                             modifier = Modifier.width(300.dp),
