@@ -83,6 +83,33 @@ internal fun geckoAutoRecoveryAllowed(
 internal fun geckoRecoveryMayRunNow(selected: Boolean, hostResumed: Boolean): Boolean =
     selected && hostResumed
 
+/**
+ * Silent renderer death (Prince, 2026-12-03): he left Click and came back
+ * to a tab whose address bar still showed the page while the surface
+ * stayed blank white forever — no error card, and even Reload was a
+ * no-op, because the system killed the frozen content process without
+ * GeckoView ever delivering onCrash/onKill, so no recovery ever started.
+ * The foreground paint watchdog therefore treats a selected, resumed tab
+ * that shows a real page yet produces NO sign of life (no composite, no
+ * contentful paint, no page start/stop) within its grace period as a
+ * renderer death. Every guard here exists to keep a healthy tab — still
+ * loading, backgrounded, unselected, blank, or already recovering — from
+ * ever being rebuilt underneath the user.
+ */
+internal fun foregroundPaintWatchdogShouldFire(
+    destroyed: Boolean,
+    selected: Boolean,
+    hostResumed: Boolean,
+    sessionOpen: Boolean,
+    hasRealPage: Boolean,
+    loadInFlight: Boolean,
+    recoveryRequired: Boolean,
+    recoveryInProgress: Boolean,
+    signOfLifeSeen: Boolean
+): Boolean =
+    !destroyed && selected && hostResumed && sessionOpen && hasRealPage &&
+        !loadInFlight && !recoveryRequired && !recoveryInProgress && !signOfLifeSeen
+
 /** What one recovery attempt should do with the tab's GeckoSession. */
 internal enum class GeckoRecoveryPlan {
     IN_PROGRESS,

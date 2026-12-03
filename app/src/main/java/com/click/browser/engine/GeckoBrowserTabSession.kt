@@ -159,6 +159,12 @@ internal fun geckoInitialUrlLoadIsRestore(
  *  a new crash is treated as a silent no-op and Reload is re-enabled. */
 private const val RECOVERY_WATCHDOG_MS = 12_000L
 
+/** Grace period after a foreground return (resume or tab selection) in
+ *  which a tab showing a real page must produce SOME paint/navigation
+ *  signal; silence past this means the renderer died without an event
+ *  and the paint watchdog starts recovery itself. */
+private const val FOREGROUND_PAINT_WATCHDOG_MS = 3_000L
+
 /** Delay before a restore/background load that failed transiently is
  *  silently reloaded: long enough for the radio, DNS resolver or VPN path
  *  to finish coming back after the app returns to the foreground. */
@@ -330,6 +336,17 @@ internal class GeckoBrowserTabSession(
     @Volatile private var rendererRecoveryInProgress = false
     /** Automatic recovery attempts since the last healthy composite. */
     @Volatile private var autoRecoveryAttempts = 0
+    /** Monotonic count of paint/navigation signs of life (first composite,
+     *  first contentful paint, page start, page stop). The foreground
+     *  paint watchdog compares it across its grace period: unchanged
+     *  means the surface painted nothing at all. */
+    @Volatile private var paintSignalCount = 0
+    /** Incremented per paint-watchdog arming; a stale watchdog must never
+     *  fire for a newer foreground return. */
+    @Volatile private var paintWatchdogToken = 0L
+    /** True between onPageStart and onPageStop: a load in flight explains
+     *  a quiet surface, so the paint watchdog stands down. */
+    @Volatile private var pageLoadInFlight = false
     /** Incremented per recovery dispatch; a stale watchdog must never clear
      *  the in-progress flag of a newer attempt. */
     @Volatile private var recoveryWatchdogToken = 0L
@@ -620,6 +637,8 @@ internal class GeckoBrowserTabSession(
             }
 
             override fun onPageStart(session: GeckoSession, url: String) {
+                pageLoadInFlight = true
+                paintSignalCount += 1
                 // A newer navigation supersedes any scheduled silent reload
                 // of a suppressed restore/background failure. (The retry
                 // itself clears the flag before loading, so its own start
@@ -670,6 +689,8 @@ internal class GeckoBrowserTabSession(
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
+                pageLoadInFlight = false
+                paintSignalCount += 1
                 val completion = navigationTracker.complete(success) ?: return
                 if (completion.isCurrent &&
                     latestConnectionSecurityInfo.status == ConnectionSecurityStatus.CHECKING
@@ -766,6 +787,7 @@ internal class GeckoBrowserTabSession(
             }
 
             override fun onFirstComposite(session: GeckoSession) {
+                paintSignalCount += 1
                 clearRendererRecoveryFailures()
                 autoRecoveryAttempts = 0
                 recoveryWatchdogToken += 1
@@ -776,6 +798,7 @@ internal class GeckoBrowserTabSession(
             }
 
             override fun onFirstContentfulPaint(session: GeckoSession) {
+                paintSignalCount += 1
                 // Paint is session-level and has no load ID. Associate the
                 // visibility signal with the latest navigation; page-stop still
                 // owns completion and progress for each individual generation.
@@ -1119,6 +1142,15 @@ internal class GeckoBrowserTabSession(
         geckoView.postDelayed({
             if (!destroyed && rendererRecoveryInProgress && recoveryWatchdogToken == token) {
                 rendererRecoveryInProgress = false
+                // A recovery that produced neither a composite nor a new
+                // crash inside the grace period was a silent no-op: show
+                // the failure (whose Reload is now un-wedged) instead of
+                // leaving the tab on a blank surface forever (Prince,
+                // 2026-12-03). A late composite still clears the card via
+                // onFirstComposite.
+                if (rendererRecoveryRequired) {
+                    onRendererFailure(GeckoRenderEvent.RECOVERY_FAILED, null)
+                }
             }
         }, RECOVERY_WATCHDOG_MS)
     }
@@ -1152,6 +1184,7 @@ internal class GeckoBrowserTabSession(
         navigationTracker.setHostResumed(true)
         updateActiveState()
         kickDeferredRecovery()
+        armForegroundPaintWatchdog()
     }
 
     override fun resumeTimers() {
@@ -1161,7 +1194,47 @@ internal class GeckoBrowserTabSession(
     override fun setSelected(selected: Boolean) {
         this.selected = selected
         updateActiveState()
-        if (selected) kickDeferredRecovery()
+        if (selected) {
+            kickDeferredRecovery()
+            armForegroundPaintWatchdog()
+        }
+    }
+
+    /**
+     * Arms the silent-death watch for this foreground return. If the tab
+     * paints nothing within [FOREGROUND_PAINT_WATCHDOG_MS] while a real
+     * page should be showing, the death is fed into the SAME bounded
+     * recovery a crash would have started (rebuild + restore, cap, then
+     * the error card) — the page comes back by itself or the card offers
+     * a Reload that actually works; never a silent blank again.
+     */
+    private fun armForegroundPaintWatchdog() {
+        if (destroyed || !selected || !hostResumed) return
+        if (!session.isOpen || rendererRecoveryRequired || rendererRecoveryInProgress) return
+        val signalsAtArm = paintSignalCount
+        val token = ++paintWatchdogToken
+        geckoView.postDelayed({
+            if (paintWatchdogToken != token) return@postDelayed
+            val hasRealPage = lastKnownPageUrl.isNotBlank() &&
+                lastKnownPageUrl != "about:blank"
+            if (!foregroundPaintWatchdogShouldFire(
+                    destroyed = destroyed,
+                    selected = selected,
+                    hostResumed = hostResumed,
+                    sessionOpen = session.isOpen,
+                    hasRealPage = hasRealPage,
+                    loadInFlight = pageLoadInFlight,
+                    recoveryRequired = rendererRecoveryRequired,
+                    recoveryInProgress = rendererRecoveryInProgress,
+                    signOfLifeSeen = paintSignalCount != signalsAtArm
+                )
+            ) return@postDelayed
+            rendererRecoveryRequired = true
+            detachExtensionRouterAfterRendererFailure()
+            if (!scheduleAutomaticRecovery()) {
+                onRendererFailure(GeckoRenderEvent.RECOVERY_FAILED, null)
+            }
+        }, FOREGROUND_PAINT_WATCHDOG_MS)
     }
 
     /**

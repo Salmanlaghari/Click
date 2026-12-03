@@ -213,6 +213,10 @@ class TabItem(
     var loadProgress by mutableStateOf(0)
     var isPageLoading by mutableStateOf(false)
     var hasCommittedContent by mutableStateOf(false)
+    /** Set on foreground return (app resume / tab selection); cleared by the
+     *  session's first composite. While set, the browsing surface shows this
+     *  tab's last captured preview instead of an unpainted black/white void. */
+    var awaitingForegroundPaint by mutableStateOf(false)
     internal val passwordAutofillPromptGuard =
         com.click.browser.engine.PasswordAccessPolicy.AutofillPromptGuard()
     var rendererRecoveryRequired by mutableStateOf(false)
@@ -1771,6 +1775,31 @@ class MainActivity : FragmentActivity() {
             val tabs = remember { mutableStateListOf<TabItem>(TabItem(url = startViewUrl ?: homeUrl(), title = "New Tab")) }
             var activeTabIndex by remember { mutableStateOf(0) }
             val currentTab = tabs.getOrNull(activeTabIndex) ?: TabItem(url = "about:blank")
+            // Foreground-return paint gate (Prince, 2026-12-03): selecting a
+            // tab or returning to the app marks the current tab as awaiting
+            // its first composite, so the surface shows the tab's last
+            // preview instead of a black/white void until Gecko paints.
+            LaunchedEffect(activeTabIndex) {
+                tabs.getOrNull(activeTabIndex)?.let { tab ->
+                    if (tab.engine == BrowserTabEngine.GECKOVIEW && tab.hasCommittedContent) {
+                        tab.awaitingForegroundPaint = true
+                    }
+                }
+            }
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        tabs.getOrNull(activeTabIndex)?.let { tab ->
+                            if (tab.engine == BrowserTabEngine.GECKOVIEW && tab.hasCommittedContent) {
+                                tab.awaitingForegroundPaint = true
+                            }
+                        }
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
             LaunchedEffect(activeTabIndex, currentTab.id, tabs.size) {
                 tabs.forEachIndexed { index, tab ->
                     tab.browserSession?.setSelected(index == activeTabIndex)
@@ -4089,7 +4118,15 @@ class MainActivity : FragmentActivity() {
                 val openerTabId = currentTab.openerTabId
                 val openerStillOpen = openerTabId != null &&
                     tabs.any { it.id == openerTabId }
-                when (webPageBackAction(canCurrentTabGoBack, openerStillOpen)) {
+                // Read the session's history state LIVE at press time
+                // (Chrome parity, Prince 2026-12-03): the composed snapshot
+                // can lag a step behind a just-finished navigation, which
+                // made the phone's back button feel dead or dump the tab
+                // Home. The live session answer is the truth.
+                val liveCanGoBack = runCatching {
+                    currentTab.browserSession?.canGoBack()
+                }.getOrNull() ?: canCurrentTabGoBack
+                when (webPageBackAction(liveCanGoBack, openerStillOpen)) {
                     WebPageBackAction.IN_TAB ->
                         currentTab.browserSession.goBackIfPossible()
                     WebPageBackAction.RETURN_TO_OPENER -> {
@@ -4841,13 +4878,16 @@ class MainActivity : FragmentActivity() {
             MaterialTheme(colorScheme = themeColors) {
                 ModalNavigationDrawer(
                     drawerState = drawerState,
-                    // Gestures OFF: the drawer opens from the hamburger/menu
-                    // button only. The left-edge swipe was restored on
-                    // 2026-11-21, but Prince reported on 2026-11-28 that the
-                    // side options keep sliding in while he scrolls pages
-                    // down — the same misfire that disabled it on 2026-10-08.
-                    // A drawer that interrupts reading is worse than one
-                    // extra tap, so the swipe stays off.
+                    // Gestures OFF — settled for good (Prince, 2026-12-03,
+                    // device test): the full-surface drawer gesture competes
+                    // with GeckoView's own touch handling, which does not
+                    // join Compose nested scrolling, so ordinary downward
+                    // page scrolls kept dragging the drawer in — the exact
+                    // misfire he reported on 2026-11-28, and again within
+                    // minutes of the 2026-12-03 restore. The drawer opens
+                    // from the bottom bar's Features button (present on web
+                    // pages too), the home top-bar hamburger, and the
+                    // browser menu's All Features row.
                     gesturesEnabled = false,
                     drawerContent = {
                         ModalDrawerSheet(
@@ -6518,6 +6558,9 @@ class MainActivity : FragmentActivity() {
                                                                                 wasRecoveryRequired,
                                                                                 event
                                                                             )
+                                                                        if (event == GeckoRenderEvent.FIRST_COMPOSITE) {
+                                                                            recoveringTab.awaitingForegroundPaint = false
+                                                                        }
                                                                         if (event == GeckoRenderEvent.FIRST_COMPOSITE && wasRecoveryRequired) {
                                                                             recoveringTab.hasCommittedContent = true
                                                                             recoveringTab.isPageLoading = false
@@ -8131,6 +8174,26 @@ class MainActivity : FragmentActivity() {
                                                 }
                                             }
                                         }
+                                        // Foreground-return placeholder (Prince, 2026-12-03):
+                                        // after an app resume or a tab switch, until this tab
+                                        // paints again, cover the surface with its last captured
+                                        // preview instead of a naked black/white void. The first
+                                        // composite clears the flag (onRendererRecovery consumer)
+                                        // and the live page takes over.
+                                        if (currentTab.awaitingForegroundPaint &&
+                                            currentTab.hasCommittedContent &&
+                                            currentTab.engine == BrowserTabEngine.GECKOVIEW &&
+                                            !currentTab.isIncognito
+                                        ) {
+                                            TabThumbnailStore.get(currentTab.id)?.let { previewBitmap ->
+                                                Image(
+                                                    bitmap = previewBitmap.asImageBitmap(),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                            }
+                                        }
                                     }
                                     }
                                     } // PageTransitionWrapper
@@ -8326,6 +8389,11 @@ class MainActivity : FragmentActivity() {
                                         onNewTab = {
                                             tabs.add(TabItem(url = homeUrl(), title = "New Tab"))
                                             activeTabIndex = tabs.size - 1
+                                            // Jump straight into the new tab (every
+                                            // other browser does); leaving the switcher
+                                            // open over a new active tab confused the
+                                            // flow (Prince, 2026-12-03).
+                                            showTabsManager = false
                                         },
                                         onClose = { showTabsManager = false }
                                     )
@@ -11388,6 +11456,10 @@ class MainActivity : FragmentActivity() {
                                         showBrowserMenu = false
                                         selectOrCreateHomeTab()
                                     },
+                                    onOpenFeaturesDrawer = {
+                                        showBrowserMenu = false
+                                        scope.launch { drawerState.open() }
+                                    },
                                     onNewTab = {
                                         showBrowserMenu = false
                                         tabs.add(TabItem(url = homeUrl(), title = "New Tab"))
@@ -11941,6 +12013,12 @@ class MainActivity : FragmentActivity() {
                                         toolbarVisible = true
                                         addressBarFocusRequest++
                                     },
+                                    // Features button in the browsing bottom
+                                    // bar (Prince, 2026-12-03 — his pick of
+                                    // the three placements): one tap on a web
+                                    // page opens the features drawer, beside
+                                    // the restored side swipe.
+                                    onFeatures = { scope.launch { drawerState.open() } },
                                     onExtensions = { requestExtensionsForTab(currentTab) },
                                     onTabs = { showTabsManager = true },
                                     onMenu = { showBrowserMenu = true }
