@@ -80,6 +80,25 @@ object SafetyCheck {
             )
         )
 
+        // 2b. Secure DNS (Advanced Safety, 1.9.3). A preference, not a
+        // pass/fail protection: when off it is reported as informational
+        // so it never drags the protection score.
+        val dnsState = SecureDnsRuntime.stateFrom(prefs)
+        val dnsUri = SecureDnsProviders.resolverUri(dnsState)
+        checks.add(
+            Check(
+                id = "secure_dns",
+                title = "Secure DNS",
+                description = if (dnsUri != null)
+                    "DNS lookups for pages are encrypted (DNS-over-HTTPS via ${SecureDnsProviders.label(dnsState.provider)})."
+                else
+                    "Off: pages use the device's normal DNS. Turn on a provider under Secure DNS on this screen to encrypt lookups.",
+                passed = dnsUri != null,
+                fixLabel = null,
+                informational = dnsUri == null
+            )
+        )
+
         // 3. Password manager. Fail CLOSED: if the check itself throws
         // (DataStore corruption, keystore failure), we must NOT report
         // "passed" — an unverifiable protection is reported as failing so

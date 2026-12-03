@@ -79,6 +79,12 @@ fun ProtectionSettingsScreen(
     jsEnabled: Boolean,
     onToggleJs: (Boolean) -> Unit,
     currentTabEngine: BrowserTabEngine,
+    /** Real engine-tab totals (persisted from GeckoView content blocking);
+     *  the session counter below only ever counted WebView tabs, which is
+     *  why this screen used to sit at "Blocked this session: 0" while the
+     *  engine was blocking trackers all along. */
+    trackersBlockedToday: Long = 0,
+    trackersBlockedTotal: Long = 0,
     onClose: () -> Unit
 ) {
     androidx.activity.compose.BackHandler(onBack = onClose)
@@ -144,7 +150,11 @@ fun ProtectionSettingsScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Blocked this session: $blockedThisSession",
+                        "Trackers blocked in engine tabs: $trackersBlockedTotal in total · $trackersBlockedToday today",
+                        fontSize = 12.sp, color = theme.onSurface.copy(alpha = 0.6f)
+                    )
+                    Text(
+                        "Ads & trackers blocked this session (WebView tabs): $blockedThisSession",
                         fontSize = 12.sp, color = theme.onSurface.copy(alpha = 0.6f)
                     )
                 }

@@ -191,4 +191,17 @@ class GeckoRenderRecoveryPolicyTest {
             )
         )
     }
+
+    @Test
+    fun recoveryRunsNowOnlyForTheForegroundTab() {
+        // Prince's report (2 Dec 2026): leave Click, come back, and the
+        // tab sat on the "stopped rendering" card — its renderer had
+        // died in the background and the bounded attempts were spent on
+        // a session that could not paint. Recovery may only run while
+        // the tab is actually in front; every other death defers.
+        assertTrue(geckoRecoveryMayRunNow(selected = true, hostResumed = true))
+        assertFalse(geckoRecoveryMayRunNow(selected = true, hostResumed = false))
+        assertFalse(geckoRecoveryMayRunNow(selected = false, hostResumed = true))
+        assertFalse(geckoRecoveryMayRunNow(selected = false, hostResumed = false))
+    }
 }

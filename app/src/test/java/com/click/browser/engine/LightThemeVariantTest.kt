@@ -51,49 +51,70 @@ class LightThemeVariantTest {
     }
 
     @Test
-    fun allSelectableSurfacePalettesRemainWarmLightAndDistinct() {
-        // The selectable warm variants drive the ADVANCED profile's light
-        // look (the standard premium look); other modes have fixed identities.
+    fun variantsAreGenuinelyDistinctTintsInEveryLightMode() {
+        // Prince, 2026-11-30: changing the colour in Settings changed
+        // almost nothing on the homepage — the variants only restyled
+        // ADVANCED, inside one warm-ivory family. Now every light mode is
+        // tinted by the selected variant, and each variant is a genuinely
+        // different tint: CREAM warm (red ≥ green ≥ blue), SAGE green-led,
+        // SKY blue-led, ROSE red-led.
         val variants = LightThemeVariant.values().toList()
-        val themes = variants.map { variant ->
+        val lightModes = listOf(BrowserMode.SIMPLE, BrowserMode.HACK, BrowserMode.ADVANCED)
+        lightModes.forEach { mode ->
+            val themes = variants.map { variant ->
+                ModeThemes.forMode(mode, dark = false, lightVariant = variant)
+            }
+            assertEquals(
+                "$mode variant backgrounds are all different",
+                variants.size, themes.map { it.background }.distinct().size
+            )
+            assertEquals(
+                "$mode variant surfaceVariants are all different",
+                variants.size, themes.map { it.surfaceVariant }.distinct().size
+            )
+            themes.zip(variants).forEach { (theme, variant) ->
+                assertFalse("$mode remains light", theme.dark)
+                assertTrue(theme.background.red > 0.85f)
+                assertTrue(theme.background.green > 0.85f)
+                assertTrue(theme.background.blue > 0.85f)
+                assertTrue(theme.surface.red > 0.95f)
+                assertTrue(theme.surface.green > 0.95f)
+                assertTrue(theme.surface.blue > 0.95f)
+                val bg = theme.background
+                when (variant) {
+                    LightThemeVariant.CREAM ->
+                        assertTrue("CREAM is warm", bg.red >= bg.green && bg.green >= bg.blue)
+                    LightThemeVariant.SAGE ->
+                        assertTrue("SAGE is green-led", bg.green > bg.red && bg.green > bg.blue)
+                    LightThemeVariant.SKY ->
+                        assertTrue("SKY is blue-led", bg.blue > bg.red && bg.blue > bg.green)
+                    LightThemeVariant.ROSE ->
+                        assertTrue("ROSE is red-led", bg.red > bg.green && bg.red > bg.blue)
+                }
+            }
+        }
+        // ADVANCED keeps its exact premium palettes per variant.
+        val advanced = variants.map { variant ->
             ModeThemes.forMode(BrowserMode.ADVANCED, dark = false, lightVariant = variant)
         }
-        val expectedBackgrounds = listOf(
-            Color(0xFFFBF8F1),
-            Color(0xFFF8F7F0),
-            Color(0xFFF7F7F2),
-            Color(0xFFFAF6F0)
+        assertEquals(
+            listOf(Color(0xFFFBF8F1), Color(0xFFF1F6ED), Color(0xFFEDF3FA), Color(0xFFFAF0F2)),
+            advanced.map { it.background }
         )
-        val expectedSurfaces = listOf(
-            Color(0xFFFFFEFB),
-            Color(0xFFFFFEFA),
-            Color(0xFFFFFEFA),
-            Color(0xFFFFFEFB)
+        assertEquals(
+            listOf(Color(0xFFFFFEFB), Color(0xFFFCFEFA), Color(0xFFFAFCFF), Color(0xFFFFFAFB)),
+            advanced.map { it.surface }
         )
-        val expectedSurfaceVariants = listOf(
-            Color(0xFFF2EBDD),
-            Color(0xFFEFEEE4),
-            Color(0xFFEEEDE5),
-            Color(0xFFF1E8DE)
+        assertEquals(
+            listOf(Color(0xFFF2EBDD), Color(0xFFE0EBD8), Color(0xFFD9E5F3), Color(0xFFF2DBE0)),
+            advanced.map { it.surfaceVariant }
         )
-
-        assertEquals(expectedBackgrounds, themes.map { it.background })
-        assertEquals(expectedSurfaces, themes.map { it.surface })
-        assertEquals(expectedSurfaceVariants, themes.map { it.surfaceVariant })
-        assertEquals(variants.size, themes.map { it.surfaceVariant }.distinct().size)
-        themes.forEach { theme ->
-            assertFalse("${theme.mode} remains light", theme.dark)
-            assertTrue(theme.background.red > 0.9f)
-            assertTrue(theme.background.green > 0.9f)
-            assertTrue(theme.background.blue > 0.9f)
-            assertTrue(theme.surface.red > 0.97f)
-            assertTrue(theme.surface.green > 0.97f)
-            assertTrue(theme.surface.blue > 0.97f)
-            assertTrue(theme.surfaceVariant.red > 0.9f)
-            assertTrue(theme.surfaceVariant.green > 0.88f)
-            assertTrue(theme.surfaceVariant.blue > 0.85f)
-            assertEquals(Color(0xFF302A22), theme.onBackground)
-            assertEquals(Color(0xFF393228), theme.onSurface)
+        // Dark palettes are never tinted by the light variants.
+        BrowserMode.values().forEach { mode ->
+            val darkBackgrounds = variants.map { variant ->
+                ModeThemes.forMode(mode, dark = true, lightVariant = variant).background
+            }
+            assertEquals("$mode dark background ignores variants", 1, darkBackgrounds.distinct().size)
         }
     }
 
@@ -107,9 +128,9 @@ class LightThemeVariantTest {
             ModeThemes.forMode(mode, dark = false, lightVariant = LightThemeVariant.CREAM)
         }
         val expectedBackgrounds = listOf(
-            Color(0xFFF4F9FC), // Simple: clean sky light
+            Color(0xFFFAF6EE), // Simple: CREAM variant tint (default variant)
             Color(0xFF0D1117), // Developer: dark technical
-            Color(0xFFEDF0F5), // Power: cool slate desktop
+            Color(0xFFF7F2E9), // Power: CREAM variant tint
             Color(0xFFFBF8F1)  // Advance: warm cream (selected variant)
         )
         val expectedPrimaries = listOf(

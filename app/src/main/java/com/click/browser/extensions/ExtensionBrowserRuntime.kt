@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import com.click.browser.engine.ClickAutocompleteStorageDelegate
 import com.click.browser.engine.ProtectionRuntime
+import com.click.browser.engine.SecureDnsRuntime
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
 
@@ -53,6 +54,18 @@ internal object ExtensionBrowserRuntime {
                             // already reflected in ProtectionRuntime.current.
                             if (runtime === created) {
                                 ProtectionRuntime.applyToRuntime(created, state)
+                            }
+                        }
+                    }
+                }
+                // Secure DNS (Advanced Safety): same seed-then-apply-live
+                // pattern as Protection above.
+                SecureDnsRuntime.applyToRuntime(created, SecureDnsRuntime.current)
+                if (!SecureDnsRuntime.persistedLoaded) {
+                    SecureDnsRuntime.ensurePersistedLoaded(appContext) { state ->
+                        mainHandler.post {
+                            if (runtime === created) {
+                                SecureDnsRuntime.applyToRuntime(created, state)
                             }
                         }
                     }

@@ -57,6 +57,13 @@ object AppSettings {
     val WEBRTC_BLOCKED = booleanPreferencesKey("webrtc_blocked")
     val UI_DARK_MODE = booleanPreferencesKey("ui_dark_mode")
     val WALLPAPER_URI = stringPreferencesKey("wallpaper_uri")
+
+    // ---- Local user profile (1.9.3) ----
+    /** Display name for the homepage profile icon. Local only — Click
+     *  has no account system; the name and photo never leave the device. */
+    val USER_PROFILE_NAME = stringPreferencesKey("user_profile_name")
+    /** Profile photo as a persistable content URI, or unset. */
+    val USER_PROFILE_PHOTO_URI = stringPreferencesKey("user_profile_photo_uri")
     /**
      * Appearance mode: "auto" | "light" | "dark". Default "auto" — the app
      * follows the system night mode (light during the day). This replaced
@@ -118,6 +125,11 @@ object AppSettings {
     val UPDATE_NOTIFIED_VERSION = intPreferencesKey("update_notified_version")
     /** Tab groups JSON: [{id,name,color,tabIds[]}]. */
     val TAB_GROUPS_JSON = stringPreferencesKey("tab_groups_json")
+    /** Tab switcher layout: "grid" (default) or "list" — Settings → Tabs. */
+    val TAB_SWITCHER_LAYOUT = stringPreferencesKey("tab_switcher_layout")
+    /** Restore the previous session's tabs on startup (default ON).
+     *  OFF = always start fresh with just the home tab — Settings → Tabs. */
+    val RESTORE_TABS_ON_STARTUP = booleanPreferencesKey("restore_tabs_on_startup")
 
     /** Installed userscripts JSON (records incl. source code) — see UserscriptStore. */
     val USERSCRIPTS_JSON = stringPreferencesKey("userscripts_json")
@@ -218,6 +230,25 @@ object AppSettings {
      *  ContentBlocking safe-browsing categories; WebView tabs use the
      *  system Safe Browsing setting. */
     val SAFE_BROWSING_ENABLED = booleanPreferencesKey("safe_browsing_enabled")
+
+    // ---- Advanced Safety (Nov 2026, 1.9.3) ----
+    /** Secure DNS provider for web traffic inside Click: "off" |
+     *  "cloudflare" | "google" | "nextdns" | "custom". Default "off"
+     *  (the device's normal DNS). When a provider is chosen, the Gecko
+     *  engine resolves names over DNS-over-HTTPS (TRR) — separate from
+     *  the V9 DNS Shield, which is a system-wide VPN-based changer.
+     *  Applied through SecureDnsRuntime. */
+    val SECURE_DNS_PROVIDER = stringPreferencesKey("secure_dns_provider")
+    /** Custom Secure DNS resolver URI (only used when the provider
+     *  above is "custom"; must be an https:// DNS-over-HTTPS endpoint). */
+    val SECURE_DNS_CUSTOM_URI = stringPreferencesKey("secure_dns_custom_uri")
+    /** Privacy totals (Advanced Security screen): trackers blocked,
+     *  all time, accumulated from the per-tab engine counts. */
+    val TRACKERS_BLOCKED_TOTAL = longPreferencesKey("trackers_blocked_total")
+    /** Local date (yyyy-MM-dd) the "today" privacy counter belongs to. */
+    val TRACKERS_BLOCKED_DAY = stringPreferencesKey("trackers_blocked_day")
+    /** Privacy totals: trackers blocked on [TRACKERS_BLOCKED_DAY]. */
+    val TRACKERS_BLOCKED_TODAY = longPreferencesKey("trackers_blocked_today")
     /** Clear browsing data on exit: when ON, closing Click clears the
      *  current profile's history, cookies and engine site data. Opt-in,
      *  default OFF. Implemented in MainActivity.onDestroy (isFinishing). */

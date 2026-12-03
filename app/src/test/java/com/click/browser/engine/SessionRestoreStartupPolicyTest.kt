@@ -36,6 +36,18 @@ class SessionRestoreStartupPolicyTest {
         )
     }
 
+    @Test
+    fun restoreDisabledByUserPreferenceSuppressesSessionRestore() {
+        assertEquals(
+            SessionRestoreStartupAction.NONE,
+            sessionRestoreStartupAction(
+                savedTabCount = 3,
+                clearOnExit = false,
+                restoreEnabled = false
+            )
+        )
+    }
+
     // Home-prepend policy: a plain launch keeps a home tab at the front
     // of the restored list (the dashboard stays one tap away), but the
     // previously active restored tab keeps the selection — a returning

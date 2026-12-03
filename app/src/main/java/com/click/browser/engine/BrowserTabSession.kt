@@ -68,6 +68,21 @@ internal fun geckoAutoRecoveryAllowed(
 ): Boolean =
     !sessionDestroyed && !recoveryInProgress && attemptsUsed < GECKO_AUTO_RECOVERY_MAX_ATTEMPTS
 
+/**
+ * Whether a recovery attempt can actually succeed right now. A rebuilt
+ * renderer only composites while its tab is in front (selected AND the
+ * host resumed); anywhere else the attempt is spent on a session that
+ * cannot paint — and a fresh renderer in a backgrounded app is the first
+ * thing the system kills again. Deaths outside the foreground therefore
+ * defer recovery to the next foreground return instead of burning the
+ * bounded attempt budget (and surfacing the failure card) while nobody
+ * is looking. Chrome brings the tab back when you come back to it;
+ * Prince's report (2 Dec 2026) was the opposite: leave Click, return,
+ * and the tab sat on the "stopped rendering" card waiting for a tap.
+ */
+internal fun geckoRecoveryMayRunNow(selected: Boolean, hostResumed: Boolean): Boolean =
+    selected && hostResumed
+
 /** What one recovery attempt should do with the tab's GeckoSession. */
 internal enum class GeckoRecoveryPlan {
     IN_PROGRESS,
