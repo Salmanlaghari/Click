@@ -1339,15 +1339,16 @@ private fun QuickSitesGrid(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // null entry = the trailing "Add" tile.
             val tiles: List<QuickSiteDef?> = sites + listOf(null)
-            var tileIndex = -1
-            tiles.chunked(columns).forEach { row ->
+            // withIndex (Kilo WARNING, PR #283): the pulse phase is tied to
+            // the tile's stable list position, not a mutable counter that
+            // resets every recomposition.
+            tiles.withIndex().chunked(columns).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    row.forEach { site ->
-                        tileIndex += 1
-                        val myTileIndex = tileIndex
+                    row.forEach { indexedTile ->
+                        val (myTileIndex, site) = indexedTile
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
@@ -1366,6 +1367,10 @@ private fun QuickSitesGrid(
                             Box(
                                 modifier = Modifier
                                     .size(52.dp)
+                                    // The soft shadow breathes with the
+                                    // tile on purpose (one unit lifting) —
+                                    // Kilo SUGGESTION on PR #283 noted and
+                                    // kept intentional.
                                     .shadow(5.dp, RoundedCornerShape(14.dp))
                                     .graphicsLayer {
                                         val wave = kotlin.math.sin(
