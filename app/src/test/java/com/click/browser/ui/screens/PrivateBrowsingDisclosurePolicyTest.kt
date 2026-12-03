@@ -10,9 +10,13 @@ class PrivateBrowsingDisclosurePolicyTest {
     fun engineCopyMatchesRegularAndPrivateTabDefaults() {
         val copy = PrivateBrowsingDisclosurePolicy.engineDefaultsDescription()
 
-        assertTrue(copy.contains("Regular and private tabs use GeckoView by default"))
-        assertTrue(copy.contains("private mode"))
-        assertFalse(copy.contains("Android System WebView"))
+        // Per-profile engine policy (2026-12-03): Simple = Chromium
+        // (Android System WebView); Advance/Developer/Power = GeckoView;
+        // private tabs are GeckoView private mode in every profile.
+        assertTrue(copy.contains("Simple profile tabs use Chromium (Android System WebView)"))
+        assertTrue(copy.contains("Advance, Developer and Power tabs use Firefox (GeckoView)"))
+        assertTrue(copy.contains("Private tabs run in GeckoView private mode in every profile"))
+        assertFalse(copy.contains("Regular and private tabs use GeckoView by default"))
     }
 
     @Test
