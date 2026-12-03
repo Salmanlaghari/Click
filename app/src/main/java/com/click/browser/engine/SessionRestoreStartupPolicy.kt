@@ -6,12 +6,15 @@ internal enum class SessionRestoreStartupAction {
     AUTOMATIC_RESTORE
 }
 
-/** Restore the current profile's saved tabs; explicit clear-on-exit remains authoritative. */
+/** Restore the current profile's saved tabs; explicit clear-on-exit remains
+ * authoritative, and the user's restore-on-startup preference (Settings →
+ * Tabs, default ON) gates the whole restore. */
 internal fun sessionRestoreStartupAction(
     savedTabCount: Int,
-    clearOnExit: Boolean
+    clearOnExit: Boolean,
+    restoreEnabled: Boolean = true
 ): SessionRestoreStartupAction =
-    if (clearOnExit || savedTabCount <= 0) {
+    if (!restoreEnabled || clearOnExit || savedTabCount <= 0) {
         SessionRestoreStartupAction.NONE
     } else {
         SessionRestoreStartupAction.AUTOMATIC_RESTORE

@@ -2027,10 +2027,18 @@ class MainActivity : FragmentActivity() {
                 val bootMode = V9Engine.bootMode
                 SessionRestore.consumeModeSwitchRestore(this@MainActivity, bootMode)
                 val (saved, savedActive) = SessionRestore.loadSession(this@MainActivity, bootMode)
+                // Read the restore preference straight from the store here:
+                // this effect must not race the settings-state snapshot load.
+                val restoreEnabled = try {
+                    dataStore.data.first()[AppSettings.RESTORE_TABS_ON_STARTUP] != false
+                } catch (_: Exception) {
+                    true
+                }
                 when (
                     sessionRestoreStartupAction(
                         savedTabCount = saved.size,
-                        clearOnExit = liveFlags.clearOnExit
+                        clearOnExit = liveFlags.clearOnExit,
+                        restoreEnabled = restoreEnabled
                     )
                 ) {
                     SessionRestoreStartupAction.AUTOMATIC_RESTORE -> {
@@ -2228,11 +2236,30 @@ class MainActivity : FragmentActivity() {
             // Initial value must match HomeNewsFeedPolicy (Kilo SUGGESTION
             // on PR #269): until prefs load, the feed is shown, not hidden.
             var homeNewsFeedEnabled by remember { mutableStateOf(true) }
+            // Tabs settings (Settings → Tabs): switcher layout + startup restore.
+            var tabSwitcherLayout by remember { mutableStateOf("grid") }
+            var restoreTabsOnStartup by remember { mutableStateOf(true) }
             fun setHomeNewsFeedEnabled(enabled: Boolean) {
                 homeNewsFeedEnabled = enabled
                 scope.launch {
                     dataStore.edit { prefs ->
                         prefs[AppSettings.HOME_NEWS_FEED_ENABLED] = enabled
+                    }
+                }
+            }
+            fun setTabSwitcherLayout(layout: String) {
+                tabSwitcherLayout = layout
+                scope.launch {
+                    dataStore.edit { prefs ->
+                        prefs[AppSettings.TAB_SWITCHER_LAYOUT] = layout
+                    }
+                }
+            }
+            fun setRestoreTabsOnStartup(enabled: Boolean) {
+                restoreTabsOnStartup = enabled
+                scope.launch {
+                    dataStore.edit { prefs ->
+                        prefs[AppSettings.RESTORE_TABS_ON_STARTUP] = enabled
                     }
                 }
             }
@@ -2733,6 +2760,7 @@ class MainActivity : FragmentActivity() {
             var showProtectionSettings by remember { mutableStateOf(false) }
             var showPrivacySafety by remember { mutableStateOf(false) }
             var showPaymentMethods by remember { mutableStateOf(false) }
+            var showAddresses by remember { mutableStateOf(false) }
             // Per-site settings sheet (opened from the lock icon in the address bar).
             var showSiteSettings by remember { mutableStateOf(false) }
             val pendingWebViewMicrophoneRequestIds = remember {
@@ -3845,6 +3873,9 @@ class MainActivity : FragmentActivity() {
                     homeNewsFeedEnabled = com.click.browser.engine.HomeNewsFeedPolicy.isEnabled(
                         prefs[AppSettings.HOME_NEWS_FEED_ENABLED]
                     )
+                    // Tabs settings: layout defaults to grid; restore defaults ON.
+                    tabSwitcherLayout = prefs[AppSettings.TAB_SWITCHER_LAYOUT] ?: "grid"
+                    restoreTabsOnStartup = prefs[AppSettings.RESTORE_TABS_ON_STARTUP] != false
                     // Background news notifications (opt-in, default OFF).
                     newsNotificationsEnabled = prefs[AppSettings.NEWS_NOTIFICATIONS_ENABLED] == true
                     newsTopics = prefs[AppSettings.NEWS_NOTIFICATION_TOPICS]
@@ -8284,6 +8315,7 @@ class MainActivity : FragmentActivity() {
                                         tabs = tabs,
                                         activeTabIndex = activeTabIndex,
                                         theme = theme,
+                                        layout = tabSwitcherLayout,
                                         thumbnails = TabThumbnailStore.snapshot(),
                                         animationsEnabled = flagsUi.tabAnimations,
                                         onSelectTab = { idx ->
@@ -9261,6 +9293,30 @@ class MainActivity : FragmentActivity() {
                                     protectionLevel = protectionLevel,
                                     onOpenProtection = { showSettings = false; showProtectionSettings = true },
                                     onOpenPrivacySafety = { showSettings = false; showPrivacySafety = true },
+                                    // Passwords & Autofill section (Vivaldi parity,
+                                    // Prince 3 Dec 2026): these screens existed but
+                                    // were buried two levels deep — now top-level.
+                                    onOpenPasswordManager = { showSettings = false; requestPasswordManagerAccess() },
+                                    onOpenPaymentMethods = { showSettings = false; showPaymentMethods = true },
+                                    onOpenAddresses = { showSettings = false; showAddresses = true },
+                                    onOpenPrivacySecurity = { showSettings = false; showPrivacySecurity = true },
+                                    // Tabs + Start Page pages (hoisted state).
+                                    tabSwitcherLayout = tabSwitcherLayout,
+                                    onTabSwitcherLayoutChange = { setTabSwitcherLayout(it) },
+                                    restoreTabsOnStartup = restoreTabsOnStartup,
+                                    onRestoreTabsOnStartupChange = { setRestoreTabsOnStartup(it) },
+                                    homeNewsFeedEnabled = homeNewsFeedEnabled,
+                                    onHomeNewsFeedEnabledChange = { setHomeNewsFeedEnabled(it) },
+                                    customHomepage = flagsUi.customHomepage,
+                                    onCustomHomepageChange = { value ->
+                                        scope.launch {
+                                            dataStore.edit { prefs ->
+                                                prefs[ExperimentalFlags.K_CUSTOM_HOMEPAGE] = value
+                                            }
+                                            liveFlags = liveFlags.copy(customHomepage = value)
+                                            flagsUi = liveFlags
+                                        }
+                                    },
                                     onOpenSiteSettingsHub = { showSettings = false; showSiteSettingsList = true },
                                     onOpenPrivacyGuards = { showSettings = false; showPrivacyGuards = true },
                                     onOpenSecureDns = { showSettings = false; showV9Shield = true },
@@ -9867,6 +9923,12 @@ class MainActivity : FragmentActivity() {
                                 com.click.browser.ui.screens.PaymentMethodsScreen(
                                     theme = theme,
                                     onClose = { showPaymentMethods = false }
+                                )
+                            }
+                            if (showAddresses) {
+                                com.click.browser.ui.screens.AddressesScreen(
+                                    theme = theme,
+                                    onClose = { showAddresses = false }
                                 )
                             }
                             // Cookie manager: per-site cookie list.

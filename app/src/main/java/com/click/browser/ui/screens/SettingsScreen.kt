@@ -97,6 +97,23 @@ fun SettingsScreen(
     onOpenAdvancedSecurity: () -> Unit = {},
     onOpenUserscripts: () -> Unit = {},
     onOpenExtensionsFromSettings: () -> Unit = {},
+    // --- Passwords & Autofill (Vivaldi parity, Prince 3 Dec 2026: these
+    // screens existed but were buried inside Privacy & Security — they get
+    // top-level Settings rows now) ---
+    onOpenPasswordManager: () -> Unit = {},
+    onOpenPaymentMethods: () -> Unit = {},
+    onOpenAddresses: () -> Unit = {},
+    onOpenPrivacySecurity: () -> Unit = {},
+    // --- Tabs page (internal) ---
+    tabSwitcherLayout: String = "grid",
+    onTabSwitcherLayoutChange: (String) -> Unit = {},
+    restoreTabsOnStartup: Boolean = true,
+    onRestoreTabsOnStartupChange: (Boolean) -> Unit = {},
+    // --- Start Page page (internal) ---
+    homeNewsFeedEnabled: Boolean = true,
+    onHomeNewsFeedEnabledChange: (Boolean) -> Unit = {},
+    customHomepage: String = "",
+    onCustomHomepageChange: (String) -> Unit = {},
     // --- Reports ---
     onOpenReports: () -> Unit,
     onOpenCatLog: () -> Unit,
@@ -158,6 +175,9 @@ fun SettingsScreen(
     )
 
     var showAiKey by remember { mutableStateOf(false) }
+    // App Icon page: the choice applied in this session; null = read the
+    // live state from PackageManager when the page renders.
+    var appIconChoice by remember { mutableStateOf<String?>(null) }
     // Internal page: "home" lists the sections; the other values render the
     // matching rows below. Protection / Privacy & Safety / Accessibility
     // open their own screens instead.
@@ -189,7 +209,8 @@ fun SettingsScreen(
         dataSaver, currentTabEngine, backgroundAudioEnabled,
         aiApiKey, aiProvider, aiModel, showAiKey, animationsEnabled, isDefaultBrowser, advanceIntroEnabled,
         sharpViewEnabled,
-        newsNotificationsEnabled, newsTopics
+        newsNotificationsEnabled, newsTopics,
+        tabSwitcherLayout, restoreTabsOnStartup, homeNewsFeedEnabled, customHomepage, appIconChoice
     ) {
         buildList {
             // ================= GENERAL =================
@@ -554,6 +575,142 @@ fun SettingsScreen(
                 }
             })
 
+            // ================= TABS =================
+            add(Row("Tabs") {
+                SectionHeader("Tabs", Icons.Default.Tab, theme)
+            })
+            add(Row("Tabs") {
+                CardRow(theme) {
+                    Text("Tab switcher layout", color = theme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(
+                        "How open tabs are shown in the tab switcher.",
+                        fontSize = 11.sp, color = theme.onSurface.copy(alpha = 0.6f)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = tabSwitcherLayout != "list",
+                            onClick = { onTabSwitcherLayoutChange("grid") },
+                            label = { Text("Grid") }
+                        )
+                        FilterChip(
+                            selected = tabSwitcherLayout == "list",
+                            onClick = { onTabSwitcherLayoutChange("list") },
+                            label = { Text("List") }
+                        )
+                    }
+                    HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                    ToggleRow(
+                        "Tab animations",
+                        "Animated transitions in the tab switcher",
+                        animationsEnabled, onToggleAnimations, theme
+                    )
+                    HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                    ToggleRow(
+                        "Restore tabs on startup",
+                        "Reopen the tabs from your last session when Click starts. Off = start fresh with just the home tab",
+                        restoreTabsOnStartup, onRestoreTabsOnStartupChange, theme
+                    )
+                    HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                    ActionRow("Tab Groups", "Named, color-coded tab collections", Icons.Default.FolderCopy, theme, onOpenTabGroups)
+                }
+            })
+
+            // ================= START PAGE =================
+            add(Row("Start Page") {
+                SectionHeader("Start Page", Icons.Default.Home, theme)
+            })
+            add(Row("Start Page") {
+                CardRow(theme) {
+                    ToggleRow(
+                        "News feed",
+                        "Show news stories on the home page",
+                        homeNewsFeedEnabled, onHomeNewsFeedEnabledChange, theme
+                    )
+                    HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                    ActionRow(
+                        "Home wallpaper",
+                        "Pick a background image for the home page",
+                        Icons.Default.Image, theme
+                    ) { page = "Appearance" }
+                }
+            })
+            add(Row("Start Page") {
+                CardRow(theme) {
+                    Text("Custom homepage", color = theme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(
+                        "New tabs open this page instead of the Click home page. Leave blank for the Click home page.",
+                        fontSize = 11.sp, color = theme.onSurface.copy(alpha = 0.6f)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    var homeText by remember(customHomepage) { mutableStateOf(customHomepage) }
+                    OutlinedTextField(
+                        value = homeText,
+                        onValueChange = { homeText = it },
+                        label = { Text("Homepage URL (blank = Click home)") },
+                        placeholder = { Text("e.g. https://example.com") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { onCustomHomepageChange(homeText.trim()) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = homeText.trim() != customHomepage
+                    ) {
+                        Text("Save homepage")
+                    }
+                }
+            })
+
+            // ================= APP ICON =================
+            add(Row("App Icon") {
+                SectionHeader("App Icon", Icons.Default.Apps, theme)
+            })
+            add(Row("App Icon") {
+                CardRow(theme) {
+                    Text(
+                        "Choose the icon Click shows on your home screen. The change applies right away — some launchers refresh it within a few seconds.",
+                        fontSize = 11.sp, color = theme.onSurface.copy(alpha = 0.6f)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val currentIconId = appIconChoice
+                        ?: com.click.browser.engine.AppIconManager.currentChoice(context).id
+                    com.click.browser.engine.AppIconManager.CHOICES.forEach { choice ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (choice.id != currentIconId) {
+                                        com.click.browser.engine.AppIconManager.apply(context, choice)
+                                        appIconChoice = choice.id
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(choice.swatch)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(choice.label, color = theme.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            RadioButton(
+                                selected = currentIconId == choice.id,
+                                onClick = {
+                                    if (choice.id != currentIconId) {
+                                        com.click.browser.engine.AppIconManager.apply(context, choice)
+                                        appIconChoice = choice.id
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            })
+
             // ================= MODES =================
             add(Row("Modes") {
                 SectionHeader("Modes", Icons.Default.Apps, theme)
@@ -747,6 +904,27 @@ fun SettingsScreen(
                         ) { page = "Appearance" }
                         HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
                         ActionRow(
+                            "Tabs",
+                            "Tab switcher layout, animations, restore on startup",
+                            Icons.Default.Tab,
+                            theme
+                        ) { page = "Tabs" }
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Start Page",
+                            "News feed, custom homepage, wallpaper",
+                            Icons.Default.Home,
+                            theme
+                        ) { page = "Start Page" }
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "App Icon",
+                            "Choose Click's home-screen icon",
+                            Icons.Default.Apps,
+                            theme
+                        ) { page = "App Icon" }
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
                             "Modes",
                             "Switch between your browser profiles",
                             Icons.Default.Apps,
@@ -767,6 +945,44 @@ fun SettingsScreen(
                             Icons.Default.Info,
                             theme
                         ) { page = "About" }
+                    }
+                }
+                item {
+                    SectionHeader("Passwords & Autofill", Icons.Default.Key, theme)
+                }
+                item {
+                    CardRow(theme) {
+                        ActionRow(
+                            "Passwords",
+                            "Saved logins — opens after device unlock",
+                            Icons.Default.Key,
+                            theme,
+                            onOpenPasswordManager
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Payment Methods",
+                            "Cards stored encrypted on this device",
+                            Icons.Default.CreditCard,
+                            theme,
+                            onOpenPaymentMethods
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Addresses",
+                            "Saved addresses for checkout and contact forms",
+                            Icons.Default.LocationOn,
+                            theme,
+                            onOpenAddresses
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Autofill",
+                            "Fill logins, addresses and cards on web forms",
+                            Icons.Default.AutoAwesome,
+                            theme,
+                            onOpenPrivacySecurity
+                        )
                     }
                 }
                 item {

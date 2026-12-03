@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -91,7 +92,9 @@ fun TabSwitcherScreen(
     onCloseTab: (Int) -> Unit,
     onNewTab: () -> Unit,
     onClose: () -> Unit,
-    animationsEnabled: Boolean = true
+    animationsEnabled: Boolean = true,
+    // Settings → Tabs: "grid" (default card grid) or "list" (compact rows).
+    layout: String = "grid"
 ) {
     var query by remember { mutableStateOf("") }
     val filtered = remember(tabs, query) {
@@ -189,6 +192,93 @@ fun TabSwitcherScreen(
                 )
             )
 
+            if (layout == "list") {
+                // Compact list layout (Settings → Tabs): one row per tab —
+                // small thumbnail, title + URL, close button. Same data and
+                // callbacks as the grid; no swipe/animation layer here.
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(bottom = 8.dp)
+                ) {
+                    items(filtered.size, key = { i -> filtered[i].id }) { index ->
+                        val tab = filtered[index]
+                        val idx = tabs.indexOfFirst { it.id == tab.id }
+                        val isActive = idx == activeTabIndex
+                        val thumb = thumbnails[tab.id]
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = idx >= 0) { onSelectTab(idx) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = theme.surface),
+                            border = if (isActive) androidx.compose.foundation.BorderStroke(
+                                2.dp, theme.primary
+                            ) else null,
+                            elevation = CardDefaults.cardElevation(
+                                defaultElevation = if (isActive) 6.dp else 2.dp
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(theme.background),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (thumb != null && !tab.isIncognito) {
+                                        Image(
+                                            bitmap = thumb.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            if (tab.isIncognito) Icons.Default.Lock else Icons.Default.Web,
+                                            contentDescription = null,
+                                            tint = theme.onSurface.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = tab.title.ifBlank { "New Tab" },
+                                        fontSize = 14.sp,
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isActive) theme.primary else theme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = tab.url.ifBlank { "about:blank" },
+                                        fontSize = 11.sp,
+                                        color = theme.onSurface.copy(alpha = 0.55f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(onClick = { if (idx >= 0) onCloseTab(idx) }) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Close tab",
+                                        tint = theme.onSurface.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
             // Compact tab cards (Prince, 2026-11-28: "tabs ki size kam
             // karo"; 29 Nov follow-up: the 2-across pass still read as
             // full-size — "size chhoti nahin hui"): an adaptive grid now
@@ -410,6 +500,7 @@ fun TabSwitcherScreen(
                     } // SwipeToDismissBox
                 }
             }
+            } // end grid layout branch
         }
     }
 }

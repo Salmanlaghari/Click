@@ -125,6 +125,11 @@ object AppSettings {
     val UPDATE_NOTIFIED_VERSION = intPreferencesKey("update_notified_version")
     /** Tab groups JSON: [{id,name,color,tabIds[]}]. */
     val TAB_GROUPS_JSON = stringPreferencesKey("tab_groups_json")
+    /** Tab switcher layout: "grid" (default) or "list" — Settings → Tabs. */
+    val TAB_SWITCHER_LAYOUT = stringPreferencesKey("tab_switcher_layout")
+    /** Restore the previous session's tabs on startup (default ON).
+     *  OFF = always start fresh with just the home tab — Settings → Tabs. */
+    val RESTORE_TABS_ON_STARTUP = booleanPreferencesKey("restore_tabs_on_startup")
 
     /** Installed userscripts JSON (records incl. source code) — see UserscriptStore. */
     val USERSCRIPTS_JSON = stringPreferencesKey("userscripts_json")
