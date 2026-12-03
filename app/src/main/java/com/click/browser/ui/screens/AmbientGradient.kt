@@ -16,10 +16,10 @@ import androidx.compose.ui.graphics.Color
 import com.click.browser.engine.ModeTheme
 
 /** One full drift of the ambient gradient; slow on purpose (Gemini-ambient feel). */
-internal const val AMBIENT_GRADIENT_PERIOD_MS = 11_000
+internal const val AMBIENT_GRADIENT_PERIOD_MS = 14_000
 
 /** Tint strength of the drifting washes over the mode background. Kept low so text stays crisp. */
-internal const val AMBIENT_TINT_ALPHA = 0.17f
+internal const val AMBIENT_TINT_ALPHA = 0.12f
 
 /**
  * The drifting wash stops: the mode's primary and secondary at
@@ -28,9 +28,8 @@ internal const val AMBIENT_TINT_ALPHA = 0.17f
  */
 internal fun ambientGradientStops(theme: ModeTheme): List<Color> = listOf(
     theme.primary.copy(alpha = AMBIENT_TINT_ALPHA),
-    theme.secondary.copy(alpha = AMBIENT_TINT_ALPHA * 0.8f),
     Color.Transparent,
-    theme.primary.copy(alpha = AMBIENT_TINT_ALPHA * 0.9f)
+    theme.secondary.copy(alpha = AMBIENT_TINT_ALPHA)
 )
 
 /**
