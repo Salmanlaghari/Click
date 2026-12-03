@@ -99,8 +99,15 @@ fun TabSwitcherScreen(
     var query by remember { mutableStateOf("") }
     // id → position in the unfiltered list, built once per tab-list change
     // instead of an O(n) indexOfFirst per item composition (Kilo, PR #282).
-    val tabIndexById = remember(tabs) {
-        tabs.mapIndexed { index, tab -> tab.id to index }.toMap()
+    // Keyed on the tab IDs, never on the list object itself: `tabs` is a
+    // SnapshotStateList that keeps its identity while tabs come and go, so a
+    // map frozen at first composition resolves every later tab to idx -1 —
+    // a silently disabled card tap (Prince, 2026-12-03: "New tab per click
+    // hee nahi ho raha"). Selection and close ALSO resolve the live index at
+    // action time below, so a stale map can never dead-end a tap again.
+    val tabIds = tabs.map { it.id }
+    val tabIndexById = remember(tabIds) {
+        tabIds.mapIndexed { index, id -> id to index }.toMap()
     }
     val filtered = remember(tabs, query) {
         if (query.isBlank()) tabs
@@ -215,7 +222,10 @@ fun TabSwitcherScreen(
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = idx >= 0) { onSelectTab(idx) },
+                                .clickable {
+                                    val liveIdx = tabs.indexOfFirst { it.id == tab.id }
+                                    if (liveIdx >= 0) onSelectTab(liveIdx)
+                                },
                             shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.cardColors(containerColor = theme.surface),
                             border = if (isActive) androidx.compose.foundation.BorderStroke(
@@ -320,13 +330,14 @@ fun TabSwitcherScreen(
                     // animation, then removes the tab. Delay collapses to 0
                     // when animations are off so close stays instant.
                     fun animatedClose() {
-                        if (idx >= 0 && closingTabId == null) {
+                        val liveIdx = tabs.indexOfFirst { it.id == tab.id }
+                        if (liveIdx >= 0 && closingTabId == null) {
                             closingTabId = tab.id
                             cardVisibility.targetState = false
                             animScope.launch {
                                 try {
                                     delay(if (animationsEnabled) 300 else 0)
-                                    onCloseTab(idx)
+                                    onCloseTab(liveIdx)
                                 } finally {
                                     closingTabId = null
                                 }
@@ -348,7 +359,16 @@ fun TabSwitcherScreen(
                     )
                     SwipeToDismissBox(
                         state = dismissState,
-                        modifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
+                        // The select tap lives on this OUTER container, not on
+                        // the Card buried inside the dismiss + visibility
+                        // layers: a tap Prince makes must reach it directly
+                        // (2026-12-03 dead-tap report). Drag still drives the
+                        // swipe-to-close underneath.
+                        modifier = (if (animationsEnabled) Modifier.animateItem() else Modifier)
+                            .clickable {
+                                val liveIdx = tabs.indexOfFirst { it.id == tab.id }
+                                if (liveIdx >= 0) onSelectTab(liveIdx)
+                            },
                         backgroundContent = {
                             Box(
                                 modifier = Modifier
@@ -386,8 +406,7 @@ fun TabSwitcherScreen(
                     ) {
                     Card(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = idx >= 0) { onSelectTab(idx) },
+                            .fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = theme.surface
