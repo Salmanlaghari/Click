@@ -4094,8 +4094,9 @@ class MainActivity : FragmentActivity() {
                 // can lag a step behind a just-finished navigation, which
                 // made the phone's back button feel dead or dump the tab
                 // Home. The live session answer is the truth.
-                val liveCanGoBack = currentTab.browserSession?.canGoBack()
-                    ?: canCurrentTabGoBack
+                val liveCanGoBack = runCatching {
+                    currentTab.browserSession?.canGoBack()
+                }.getOrNull() ?: canCurrentTabGoBack
                 when (webPageBackAction(liveCanGoBack, openerStillOpen)) {
                     WebPageBackAction.IN_TAB ->
                         currentTab.browserSession.goBackIfPossible()

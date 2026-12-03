@@ -113,7 +113,10 @@ fun BrowserMenuSheet(
                 // The features drawer must be reachable from a web page too
                 // (Prince, 2026-12-03): its button lives on the home top
                 // bar, so without this row the drawer — and every feature
-                // in it — was unreachable while browsing.
+                // in it — was unreachable while browsing. Deliberately a
+                // permanent fixture like the Home row above, NOT a
+                // MenuCustomization item: letting it be hidden would
+                // recreate the unreachable-drawer bug this row fixes.
                 MenuRow(
                     theme = theme,
                     icon = Icons.Default.Apps,
