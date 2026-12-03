@@ -10,15 +10,24 @@ enum class BrowserTabEngine {
 }
 
 /**
- * Every tab defaults to GeckoView (1.8.7 overhaul, A-list #4). Private tabs
- * previously stayed on the system WebView because its shared profile storage
- * could not be cleaned up per tab — which also meant sites that refuse
- * WebView sign-in broke in private tabs. Gecko sessions run with
- * usePrivateMode for incognito tabs instead: storage is separate from
- * regular tabs and is discarded with the private session.
+ * Default engine per profile (Prince's order, 2026-12-03):
+ * - Simple is the light, everyday profile: regular tabs run on the system
+ *   Chromium engine (Android WebView) — best site compatibility, no bundled
+ *   engine process, and the page behaves like a normal view across
+ *   minimise/recents.
+ * - Advance, Developer and Power keep the Firefox engine (GeckoView),
+ *   which is what add-ons and the DevTools bridge run on.
+ * - Private tabs use GeckoView in EVERY profile: a Gecko private session's
+ *   storage is separate and discarded with the session, while the system
+ *   WebView shares one cookie/storage jar that closing a private tab
+ *   cannot clean (1.8.7 overhaul, A-list #4).
  */
-internal fun defaultBrowserTabEngine(isIncognito: Boolean): BrowserTabEngine =
-    BrowserTabEngine.GECKOVIEW
+internal fun defaultBrowserTabEngine(mode: BrowserMode, isIncognito: Boolean): BrowserTabEngine =
+    when {
+        isIncognito -> BrowserTabEngine.GECKOVIEW
+        mode == BrowserMode.SIMPLE -> BrowserTabEngine.WEBVIEW
+        else -> BrowserTabEngine.GECKOVIEW
+    }
 
 internal enum class GeckoRenderEvent {
     LOAD_STARTED,

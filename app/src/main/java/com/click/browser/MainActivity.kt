@@ -131,13 +131,22 @@ import okhttp3.Request
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+/**
+ * The profile this process is serving. A Click process serves exactly one
+ * mode at a time (a mode switch hands over to a new process), so tab
+ * creation reads the mode from here; it starts at the process's boot mode
+ * and is kept in sync with the active mode by the browser content.
+ */
+@Volatile
+internal var currentProcessMode: BrowserMode = V9Engine.bootMode
+
 class TabItem(
     val id: String = java.util.UUID.randomUUID().toString(),
     url: String = "about:blank",
     title: String = "New Tab",
     isIncognito: Boolean = false,
     initialWebView: WebView? = null,
-    initialEngine: BrowserTabEngine = defaultBrowserTabEngine(isIncognito),
+    initialEngine: BrowserTabEngine = defaultBrowserTabEngine(currentProcessMode, isIncognito),
     initialGeckoSessionState: String? = null,
     initialGeckoSession: org.mozilla.geckoview.GeckoSession? = null,
     initialOpenerTabId: String? = null,
@@ -1874,7 +1883,7 @@ class MainActivity : FragmentActivity() {
                         // One engine only: a reopened tab always comes back
                         // in GeckoView, even if it was closed as a legacy
                         // WebView tab — no more GeckoTab/WebTab split.
-                        initialEngine = migrateRestoredRegularTabEngine(closedTab.engine)
+                        initialEngine = migrateRestoredRegularTabEngine(closedTab.engine, activeMode)
                     )
                 )
                 activeTabIndex = tabs.size - 1
@@ -1983,7 +1992,7 @@ class MainActivity : FragmentActivity() {
                                     // Same one-engine rule as the Recent
                                     // tabs reopen: UNDO never resurrects a
                                     // WebView tab.
-                                    initialEngine = migrateRestoredRegularTabEngine(closedTab.engine)
+                                    initialEngine = migrateRestoredRegularTabEngine(closedTab.engine, activeMode)
                                 )
                                 val insertAt = closedTab.index.coerceIn(0, tabs.size)
                                 tabs.add(insertAt, restored)
@@ -3768,7 +3777,10 @@ class MainActivity : FragmentActivity() {
             val bookmarks by repository.bookmarksFlow.collectAsState(initial = emptyList())
 
             // Keep the WebViewClient-safe live copies in sync with composable state
-            LaunchedEffect(activeMode) { liveMode = activeMode }
+            LaunchedEffect(activeMode) {
+                liveMode = activeMode
+                currentProcessMode = activeMode
+            }
             // DevTools bridge (B2): the bridge extension is enabled
             // exactly while Developer mode is active.
             LaunchedEffect(activeMode) {

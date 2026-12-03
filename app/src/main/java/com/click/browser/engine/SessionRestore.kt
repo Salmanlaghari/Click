@@ -17,9 +17,17 @@ data class SavedTab(
     val geckoSessionState: String? = null
 )
 
-/** Legacy persisted WebView tabs are restored into the regular GeckoView provider. */
-internal fun migrateRestoredRegularTabEngine(storedEngine: BrowserTabEngine): BrowserTabEngine =
-    if (storedEngine == BrowserTabEngine.WEBVIEW) BrowserTabEngine.GECKOVIEW else storedEngine
+/**
+ * Restored regular tabs take their profile's current default engine
+ * ([defaultBrowserTabEngine]): a snapshot saved under an older engine
+ * policy (or in another profile's engine) is normalised on restore, and a
+ * per-tab engine switch does not survive a relaunch. The stored engine is
+ * accepted for signature stability with older call sites and tests.
+ */
+internal fun migrateRestoredRegularTabEngine(
+    storedEngine: BrowserTabEngine,
+    mode: BrowserMode
+): BrowserTabEngine = defaultBrowserTabEngine(mode, isIncognito = false)
 
 internal data class RestorableTabState(
     val url: String,
@@ -170,13 +178,17 @@ object SessionRestore {
                             obj.optString("engine", BrowserTabEngine.GECKOVIEW.name)
                         )
                     }.getOrDefault(BrowserTabEngine.GECKOVIEW)
+                    val restoredEngine = migrateRestoredRegularTabEngine(engine, mode)
                     list.add(
                         SavedTab(
                             url,
                             obj.optString("title", url),
-                            migrateRestoredRegularTabEngine(engine),
+                            restoredEngine,
                             obj.optString("geckoState")
-                                .takeIf { it.isNotBlank() && it.length <= MAX_GECKO_STATE_CHARS }
+                                .takeIf {
+                                    restoredEngine == BrowserTabEngine.GECKOVIEW &&
+                                        it.isNotBlank() && it.length <= MAX_GECKO_STATE_CHARS
+                                }
                         )
                     )
                 }
