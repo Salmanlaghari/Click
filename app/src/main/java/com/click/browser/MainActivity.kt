@@ -12094,10 +12094,16 @@ class MainActivity : FragmentActivity() {
     // onNewIntent is defined once near the top of this class (handles both
     // news-notification deep links and external ACTION_VIEW links).
 
-    /** New-tab URL: custom homepage flag or the premium home (about:blank). */
+    /** New-tab URL: custom homepage flag or the premium home (about:blank).
+     * A scheme-less entry ("example.com") is treated as https — the flag
+     * editors accept free text, so normalize at the read point (Kilo, PR #282). */
     private fun homeUrl(): String {
         val custom = liveFlags.customHomepage.trim()
-        return if (custom.isEmpty()) "about:blank" else custom
+        return when {
+            custom.isEmpty() -> "about:blank"
+            custom.contains("://") -> custom
+            else -> "https://$custom"
+        }
     }
 
     /**

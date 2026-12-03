@@ -45,6 +45,9 @@ fun AddressesScreen(
     var editing by remember { mutableStateOf<SavedAddress?>(null) }
     var confirmDelete by remember { mutableStateOf<SavedAddress?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    // Save/delete failures surface here instead of being swallowed — the
+    // store throws on write errors (Kilo WARNING, PR #282).
+    var actionError by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         // Encrypted-prefs reads involve Keystore crypto — never on the UI thread.
@@ -130,6 +133,35 @@ fun AddressesScreen(
                 }
                 Spacer(Modifier.height(8.dp))
             }
+            if (actionError != null) {
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Warning, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            actionError!!,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { actionError = null }) { Text("Dismiss", fontSize = 12.sp) }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             if (addresses.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -193,7 +225,11 @@ fun AddressesScreen(
                     try {
                         if (editing == null) SecureAddressStore.addAddress(context, address)
                         else SecureAddressStore.updateAddress(context, address.copy(id = editing!!.id, addedAt = editing!!.addedAt))
-                    } catch (_: Exception) { }
+                        actionError = null
+                    } catch (e: Exception) {
+                        actionError = "Couldn't save the address — stored data was not changed. " +
+                            (e.message ?: "").take(80)
+                    }
                     refresh()
                     showEditor = false
                 }
@@ -209,7 +245,13 @@ fun AddressesScreen(
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        try { SecureAddressStore.deleteAddress(context, address.id) } catch (_: Exception) { }
+                        try {
+                            SecureAddressStore.deleteAddress(context, address.id)
+                            actionError = null
+                        } catch (e: Exception) {
+                            actionError = "Couldn't delete the address — it is still stored. " +
+                                (e.message ?: "").take(80)
+                        }
                         refresh()
                         confirmDelete = null
                     }

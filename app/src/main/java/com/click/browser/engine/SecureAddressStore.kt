@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -122,23 +124,35 @@ object SecureAddressStore {
         return null
     }
 
+    /** Serializes the read-modify-write cycle of every mutation: the
+     * Addresses screen and the GeckoView delegate (onAddressSave) can write
+     * concurrently, and without this lock the last writer would silently
+     * win and drop the other's change (Kilo WARNING, PR #282). */
+    private val writeMutex = Mutex()
+
     /** All writes run on Dispatchers.IO: encrypted-prefs writes involve
      * Keystore crypto and must never block the UI thread. */
     suspend fun addAddress(context: Context, address: SavedAddress) {
-        withContext(Dispatchers.IO) {
-            persist(context, listAddresses(context) + address)
+        writeMutex.withLock {
+            withContext(Dispatchers.IO) {
+                persist(context, listAddresses(context) + address)
+            }
         }
     }
 
     suspend fun updateAddress(context: Context, address: SavedAddress) {
-        withContext(Dispatchers.IO) {
-            persist(context, listAddresses(context).map { if (it.id == address.id) address else it })
+        writeMutex.withLock {
+            withContext(Dispatchers.IO) {
+                persist(context, listAddresses(context).map { if (it.id == address.id) address else it })
+            }
         }
     }
 
     suspend fun deleteAddress(context: Context, id: String) {
-        withContext(Dispatchers.IO) {
-            persist(context, listAddresses(context).filterNot { it.id == id })
+        writeMutex.withLock {
+            withContext(Dispatchers.IO) {
+                persist(context, listAddresses(context).filterNot { it.id == id })
+            }
         }
     }
 
@@ -162,13 +176,19 @@ object SecureAddressStore {
                     .put("addedAt", a.addedAt)
             )
         }
-        try {
-            // commit() (synchronous) not apply(): same reasoning as cards —
-            // never risk losing a write if the process dies before the flush.
-            val ok = prefs(context).edit().putString(ADDRESSES_KEY, arr.toString()).commit()
-            if (!ok) Log.w(TAG, "persist: commit() returned false")
+        // commit() (synchronous) not apply(): same reasoning as cards —
+        // never risk losing a write if the process dies before the flush.
+        // Failures THROW (Kilo WARNING, PR #282): a swallowed write error
+        // would let callers report success while nothing was stored.
+        val ok = try {
+            prefs(context).edit().putString(ADDRESSES_KEY, arr.toString()).commit()
         } catch (e: Exception) {
             Log.w(TAG, "Failed to persist addresses", e)
+            throw IllegalStateException("Saved addresses couldn't be written", e)
+        }
+        if (!ok) {
+            Log.w(TAG, "persist: commit() returned false")
+            throw IllegalStateException("Saved addresses couldn't be written")
         }
     }
 }

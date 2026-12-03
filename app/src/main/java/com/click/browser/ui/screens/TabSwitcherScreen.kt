@@ -97,6 +97,11 @@ fun TabSwitcherScreen(
     layout: String = "grid"
 ) {
     var query by remember { mutableStateOf("") }
+    // id → position in the unfiltered list, built once per tab-list change
+    // instead of an O(n) indexOfFirst per item composition (Kilo, PR #282).
+    val tabIndexById = remember(tabs) {
+        tabs.mapIndexed { index, tab -> tab.id to index }.toMap()
+    }
     val filtered = remember(tabs, query) {
         if (query.isBlank()) tabs
         else tabs.filter {
@@ -204,7 +209,7 @@ fun TabSwitcherScreen(
                 ) {
                     items(filtered.size, key = { i -> filtered[i].id }) { index ->
                         val tab = filtered[index]
-                        val idx = tabs.indexOfFirst { it.id == tab.id }
+                        val idx = tabIndexById[tab.id] ?: -1
                         val isActive = idx == activeTabIndex
                         val thumb = thumbnails[tab.id]
                         Card(
@@ -293,7 +298,7 @@ fun TabSwitcherScreen(
                     .padding(bottom = 8.dp)
             ) {
                 itemsIndexed(filtered, key = { _, tab -> tab.id }) { index, tab ->
-                    val idx = tabs.indexOfFirst { it.id == tab.id }
+                    val idx = tabIndexById[tab.id] ?: -1
                     val isActive = idx == activeTabIndex
                     val thumb = thumbnails[tab.id]
                     // Entry is driven by the staggered enter spec alone: each

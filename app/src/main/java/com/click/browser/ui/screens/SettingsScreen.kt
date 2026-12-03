@@ -44,6 +44,7 @@ import com.click.browser.engine.NewsNotifications
 import com.click.browser.engine.ProtectionPolicy
 import com.click.browser.engine.SafetyCheck
 import com.click.browser.engine.ThemeController
+import kotlinx.coroutines.launch
 
 private const val PLAY_STORE_PACKAGE = "com.teampkai.clickbrowser"
 
@@ -676,16 +677,22 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     val currentIconId = appIconChoice
                         ?: com.click.browser.engine.AppIconManager.currentChoice(context).id
+                    // setComponentEnabledSetting is a PackageManager binder
+                    // call — run it off the UI thread (Kilo, PR #282).
+                    val iconScope = rememberCoroutineScope()
+                    fun pickIcon(choice: com.click.browser.engine.AppIconManager.IconChoice) {
+                        if (choice.id != currentIconId) {
+                            appIconChoice = choice.id
+                            iconScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                com.click.browser.engine.AppIconManager.apply(context, choice)
+                            }
+                        }
+                    }
                     com.click.browser.engine.AppIconManager.CHOICES.forEach { choice ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    if (choice.id != currentIconId) {
-                                        com.click.browser.engine.AppIconManager.apply(context, choice)
-                                        appIconChoice = choice.id
-                                    }
-                                }
+                                .clickable { pickIcon(choice) }
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -699,12 +706,7 @@ fun SettingsScreen(
                             Text(choice.label, color = theme.onSurface, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             RadioButton(
                                 selected = currentIconId == choice.id,
-                                onClick = {
-                                    if (choice.id != currentIconId) {
-                                        com.click.browser.engine.AppIconManager.apply(context, choice)
-                                        appIconChoice = choice.id
-                                    }
-                                }
+                                onClick = { pickIcon(choice) }
                             )
                         }
                     }
