@@ -3262,6 +3262,7 @@ fun MisesBottomBar(
     onHome: () -> Unit,
     onBookmark: () -> Unit,
     onSearch: () -> Unit,
+    onFeatures: () -> Unit,
     onExtensions: () -> Unit,
     onTabs: () -> Unit,
     onMenu: () -> Unit,
@@ -3299,6 +3300,14 @@ fun MisesBottomBar(
                 Icon(
                     Icons.Default.Search,
                     contentDescription = "Search or type URL",
+                    tint = theme.onTopBar,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            IconButton(onClick = onFeatures, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    Icons.Default.Apps,
+                    contentDescription = "All Features",
                     tint = theme.onTopBar,
                     modifier = Modifier.size(22.dp)
                 )

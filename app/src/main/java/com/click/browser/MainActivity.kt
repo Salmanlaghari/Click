@@ -11952,6 +11952,12 @@ class MainActivity : FragmentActivity() {
                                         toolbarVisible = true
                                         addressBarFocusRequest++
                                     },
+                                    // Features button in the browsing bottom
+                                    // bar (Prince, 2026-12-03 — his pick of
+                                    // the three placements): one tap on a web
+                                    // page opens the features drawer, beside
+                                    // the restored side swipe.
+                                    onFeatures = { scope.launch { drawerState.open() } },
                                     onExtensions = { requestExtensionsForTab(currentTab) },
                                     onTabs = { showTabsManager = true },
                                     onMenu = { showBrowserMenu = true }
