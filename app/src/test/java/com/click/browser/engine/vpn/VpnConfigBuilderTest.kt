@@ -12,7 +12,7 @@ class VpnConfigBuilderTest {
 
     // The built-in Canada VPS (Oracle) server URL from VpnServer.
     private val canadaUrl =
-        "vless://3eb438a4-d770-4235-bb9a-f78fd4a4a5b8@151.145.53.122:443" +
+        "vless://3eb438a4-d770-4235-bb9a-f78fd4a4a5b8@148.116.86.15:443" +
             "?encryption=none&flow=xtls-rprx-vision&security=reality" +
             "&sni=www.microsoft.com&fp=chrome" +
             "&pbk=YQQKXtSZJQVC5Ys7zo7y2KAl-fDY3ymR4nBsnuIe3So" +
@@ -100,7 +100,7 @@ class VpnConfigBuilderTest {
         // The built-in preset must survive the VlessLink refactor
         // byte-for-byte in every field that matters.
         val o = vlessOutbound(canadaUrl)
-        assertEquals("151.145.53.122", o.getString("server"))
+        assertEquals("148.116.86.15", o.getString("server"))
         assertEquals(443, o.getInt("server_port"))
         assertEquals("3eb438a4-d770-4235-bb9a-f78fd4a4a5b8", o.getString("uuid"))
         assertEquals("xtls-rprx-vision", o.getString("flow"))
