@@ -41,7 +41,7 @@ data class VpnServer(
             flagEmoji = "\uD83C\uDDE8\uD83C\uDDE6",
             kind = ServerKind.BUILT_IN_VLESS,
             config = "vless://3eb438a4-d770-4235-bb9a-f78fd4a4a5b8" +
-                "@151.145.53.122:443" +
+                "@148.116.86.15:443" +
                 "?encryption=none" +
                 "&flow=xtls-rprx-vision" +
                 "&security=reality" +

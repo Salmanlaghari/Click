@@ -16,14 +16,14 @@ class VlessLinkTest {
     @Test
     fun parsesTcpRealityVisionLink() {
         val link = VlessLink.parse(
-            "vless://3eb438a4-d770-4235-bb9a-f78fd4a4a5b8@151.145.53.122:443" +
+            "vless://3eb438a4-d770-4235-bb9a-f78fd4a4a5b8@148.116.86.15:443" +
                 "?encryption=none&flow=xtls-rprx-vision&security=reality" +
                 "&sni=www.microsoft.com&fp=chrome" +
                 "&pbk=YQQKXtSZJQVC5Ys7zo7y2KAl-fDY3ymR4nBsnuIe3So&sid=c2d9535f83dd635b" +
                 "&type=tcp&headerType=none#Click-Canada-VPS"
         )!!
         assertEquals("3eb438a4-d770-4235-bb9a-f78fd4a4a5b8", link.uuid)
-        assertEquals("151.145.53.122", link.host)
+        assertEquals("148.116.86.15", link.host)
         assertEquals(443, link.port)
         assertEquals("xtls-rprx-vision", link.flow)
         assertEquals("tcp", link.network)
