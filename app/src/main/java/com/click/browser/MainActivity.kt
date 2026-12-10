@@ -1831,6 +1831,16 @@ class MainActivity : FragmentActivity() {
             }
 
             var showTabsManager by remember { mutableStateOf(false) }
+            // Tab groups for the switcher's filter chips/badges; refreshed
+            // each time the switcher opens.
+            var switcherGroups by remember { mutableStateOf<List<com.click.browser.engine.TabGroup>>(emptyList()) }
+            LaunchedEffect(showTabsManager) {
+                if (showTabsManager) {
+                    switcherGroups = runCatching {
+                        com.click.browser.engine.TabGroupStore.list(this@MainActivity)
+                    }.getOrDefault(emptyList())
+                }
+            }
             // Chrome/Mises-style browser menu (bottom sheet) + recent tabs +
             // delete-browsing-data confirmation.
             var showBrowserMenu by remember { mutableStateOf(false) }
@@ -8389,6 +8399,7 @@ class MainActivity : FragmentActivity() {
                                     TabSwitcherScreen(
                                         tabs = tabs,
                                         activeTabIndex = activeTabIndex,
+                                        groups = switcherGroups,
                                         theme = theme,
                                         layout = tabSwitcherLayout,
                                         thumbnails = TabThumbnailStore.snapshot(),
