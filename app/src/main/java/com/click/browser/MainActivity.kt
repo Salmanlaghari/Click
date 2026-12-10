@@ -1911,6 +1911,71 @@ class MainActivity : FragmentActivity() {
             }
 
             /**
+             * Close every tab at once (tab-switcher overflow menu). Mirrors
+             * closeTabAt's cleanup — Recently Closed push, thumbnail drop,
+             * session destroy — minus the per-tab UNDO snackbar, and ends on
+             * one fresh tab. Forgetful Browsing is honoured too: with every
+             * tab gone, each closed non-incognito site was the last one
+             * showing its host, so those hosts are forgotten immediately
+             * (bulk close has no UNDO window to defer to). Closing only
+             * private tabs lands on a fresh private tab, so the user never
+             * silently drops out of the private context.
+             */
+            fun closeAllTabs() {
+                cancelPendingTabUndoSnackbar()
+                lastClosedTab = null
+                val closedTabs = tabs.toList()
+                closedTabs.forEach { closed ->
+                    approvedExtensionOptionsBasesByTab.remove(closed.id)
+                    RecentlyClosedTabs.push(
+                        title = closed.title,
+                        url = closed.url,
+                        isIncognito = closed.isIncognito,
+                        mode = activeMode,
+                        engine = closed.engine
+                    )
+                    TabThumbnailStore.remove(closed.id)
+                    closed.browserSession?.let { session ->
+                        liveBrowserSessions.remove(session)
+                        try { session.detachFromParent() } catch (_: Exception) { }
+                        try { session.destroy() } catch (_: Exception) { }
+                    }
+                    closed.takePendingGeckoSession()?.let { pending ->
+                        runCatching { pending.close() }
+                    }
+                    closed.webView?.let { liveWebViews.remove(it) }
+                }
+                tabs.clear()
+                if (closedTabs.isNotEmpty() && closedTabs.all { it.isIncognito }) {
+                    tabs.add(TabItem(url = "about:blank", title = "Private Tab", isIncognito = true))
+                } else {
+                    tabs.add(TabItem(url = homeUrl(), title = "New Tab"))
+                }
+                activeTabIndex = 0
+                showTabsManager = false
+                // Forgetful Browsing (see the doc above): forget the
+                // distinct hosts no remaining tab shows.
+                val remainingHosts = tabs.map { ForgetfulBrowsing.hostOf(it.url) }
+                val hostsToForget = closedTabs
+                    .filter { !it.isIncognito }
+                    .mapNotNull { ForgetfulBrowsing.hostOf(it.url) }
+                    .distinct()
+                    .filter { host ->
+                        ForgetfulBrowsing.shouldForget(
+                            liveForgetfulBrowsing,
+                            liveForgetfulExceptions,
+                            host,
+                            remainingHosts
+                        )
+                    }
+                if (hostsToForget.isNotEmpty()) {
+                    scope.launch {
+                        hostsToForget.forEach { ForgetfulBrowsing.forgetHost(it) }
+                    }
+                }
+            }
+
+            /**
              * Home action (bottom nav + browser menu): switch TO the home
              * tab instead of overwriting the current one. Before this fix
              * both Home handlers set `currentTab.url = "about:blank"` and
@@ -8445,6 +8510,11 @@ class MainActivity : FragmentActivity() {
                                             // open over a new active tab confused the
                                             // flow (Prince, 2026-12-03).
                                             showTabsManager = false
+                                        },
+                                        onCloseAllTabs = { closeAllTabs() },
+                                        onOpenRecentlyClosed = {
+                                            showTabsManager = false
+                                            showRecentTabs = true
                                         },
                                         onClose = { showTabsManager = false }
                                     )

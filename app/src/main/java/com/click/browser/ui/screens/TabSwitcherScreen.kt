@@ -38,8 +38,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -97,6 +101,8 @@ fun TabSwitcherScreen(
     onNewTab: () -> Unit,
     onClose: () -> Unit,
     groups: List<TabGroup> = emptyList(),
+    onCloseAllTabs: () -> Unit = {},
+    onOpenRecentlyClosed: () -> Unit = {},
     animationsEnabled: Boolean = true,
     // Settings → Tabs: "grid" (default card grid) or "list" (compact rows).
     layout: String = "grid"
@@ -144,6 +150,40 @@ fun TabSwitcherScreen(
                 navigationIcon = {
                     IconButton(onClick = onClose) {
                         Icon(Icons.Default.Close, contentDescription = "Close", tint = theme.onBackground)
+                    }
+                },
+                actions = {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    var confirmCloseAll by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = theme.onBackground)
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Recently closed") },
+                                onClick = { menuOpen = false; onOpenRecentlyClosed() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Close all tabs") },
+                                onClick = { menuOpen = false; confirmCloseAll = true }
+                            )
+                        }
+                    }
+                    if (confirmCloseAll) {
+                        AlertDialog(
+                            onDismissRequest = { confirmCloseAll = false },
+                            title = { Text(if (tabs.size == 1) "Close 1 tab?" else "Close all ${tabs.size} tabs?") },
+                            text = { Text("Recently closed keeps only the 10 most recent tabs, so with more tabs open the oldest ones can't be recovered (private tabs are never saved).") },
+                            confirmButton = {
+                                TextButton(onClick = { confirmCloseAll = false; onCloseAllTabs() }) {
+                                    Text("Close all")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmCloseAll = false }) { Text("Cancel") }
+                            }
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = theme.topBarBg)
