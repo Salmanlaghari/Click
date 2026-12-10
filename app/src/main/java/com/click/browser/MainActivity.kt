@@ -2480,6 +2480,13 @@ class MainActivity : FragmentActivity() {
             // GeckoView FinderResult or WebView's find listener.
             var findMatchCurrent by remember { mutableStateOf(0) }
             var findMatchTotal by remember { mutableStateOf(0) }
+            // True while a find for the current query is still in flight;
+            // the dialog shows a pending label instead of stale/zero counts.
+            var findSearchPending by remember { mutableStateOf(false) }
+            // Bumped on every query change and on dismiss, so a late engine
+            // callback belonging to an older search is dropped instead of
+            // resurrecting counts for matches that no longer exist.
+            var findGeneration by remember { mutableStateOf(0) }
 
             // Tool modal sheets
             var showMusicDetails by remember { mutableStateOf(false) }
@@ -11380,22 +11387,52 @@ class MainActivity : FragmentActivity() {
                             // Find in Page overlay
                             if (showFindInPageDialog) {
                                 val captureGeckoFind: (org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.GeckoSession.FinderResult>) -> Unit = { pending ->
-                                    pending.accept { result ->
-                                        findMatchCurrent = result?.current ?: 0
-                                        findMatchTotal = result?.total ?: 0
-                                    }
+                                    val generation = findGeneration
+                                    pending.accept(
+                                        { result ->
+                                            // Drop results that land after the
+                                            // query changed or the dialog closed.
+                                            if (generation == findGeneration && showFindInPageDialog) {
+                                                findSearchPending = false
+                                                findMatchCurrent = result?.current ?: 0
+                                                findMatchTotal = result?.total ?: 0
+                                            }
+                                        },
+                                        {
+                                            // A failed find (e.g. session closed)
+                                            // must not leave the previous query's
+                                            // counts on screen.
+                                            if (generation == findGeneration && showFindInPageDialog) {
+                                                findSearchPending = false
+                                                findMatchCurrent = 0
+                                                findMatchTotal = 0
+                                            }
+                                        }
+                                    )
                                 }
                                 // WebView reports match counts via a find
                                 // listener (0-based ordinal -> store 1-based).
-                                androidx.compose.runtime.DisposableEffect(currentTab.id) {
-                                    val wv = currentTab.webView
-                                    if (currentTab.browserSession !is GeckoBrowserTabSession) {
-                                        wv?.setFindListener { activeOrdinal, totalMatches, _ ->
-                                            findMatchCurrent = activeOrdinal + 1
-                                            findMatchTotal = totalMatches
+                                // Keyed on the WebView/session identity itself
+                                // so the listener re-attaches when the live
+                                // WebView appears or is replaced under the
+                                // same tab id, and is cleared from the exact
+                                // instance it was set on.
+                                val findWebView = currentTab.webView
+                                val findSession = currentTab.browserSession
+                                androidx.compose.runtime.DisposableEffect(currentTab.id, findWebView, findSession) {
+                                    if (findSession !is GeckoBrowserTabSession) {
+                                        findWebView?.setFindListener { activeOrdinal, totalMatches, isDoneCounting ->
+                                            // While counting is in progress the
+                                            // totals are not final (reported as
+                                            // -1); only publish completed counts.
+                                            if (isDoneCounting) {
+                                                findSearchPending = false
+                                                findMatchCurrent = activeOrdinal + 1
+                                                findMatchTotal = totalMatches
+                                            }
                                         }
                                     }
-                                    onDispose { wv?.setFindListener(null) }
+                                    onDispose { findWebView?.setFindListener(null) }
                                 }
                                 val clearFindMatches: () -> Unit = {
                                     val geckoSession = currentTab.browserSession as? GeckoBrowserTabSession
@@ -11403,6 +11440,8 @@ class MainActivity : FragmentActivity() {
                                     else currentTab.webView?.clearMatches()
                                 }
                                 val dismissFindInPage: () -> Unit = {
+                                    findGeneration++
+                                    findSearchPending = false
                                     findMatchCurrent = 0
                                     findMatchTotal = 0
                                     FindInPagePolicy.dismiss(
@@ -11421,13 +11460,24 @@ class MainActivity : FragmentActivity() {
                                                 findQuery = query
                                                 when (val action = FindInPagePolicy.actionForQuery(query)) {
                                                     FindInPageAction.Clear -> {
+                                                        findGeneration++
+                                                        findSearchPending = false
                                                         findMatchCurrent = 0
                                                         findMatchTotal = 0
                                                         clearFindMatches()
                                                     }
                                                     is FindInPageAction.Search -> {
+                                                        // Reset counts up front so the
+                                                        // label never shows the previous
+                                                        // query's position (or a premature
+                                                        // "No results") while this search
+                                                        // is still running.
+                                                        findGeneration++
+                                                        findMatchCurrent = 0
+                                                        findMatchTotal = 0
                                                         val geckoSession = currentTab.browserSession as? GeckoBrowserTabSession
                                                         if (geckoSession != null) {
+                                                            findSearchPending = true
                                                             geckoSession.session.finder.setDisplayFlags(
                                                                 org.mozilla.geckoview.GeckoSession.FINDER_DISPLAY_HIGHLIGHT_ALL
                                                             )
@@ -11437,7 +11487,10 @@ class MainActivity : FragmentActivity() {
                                                                     org.mozilla.geckoview.GeckoSession.FINDER_FIND_FORWARD
                                                                 )
                                                             )
-                                                        } else currentTab.webView?.findAllAsync(action.query)
+                                                        } else if (currentTab.webView != null) {
+                                                            findSearchPending = true
+                                                            currentTab.webView?.findAllAsync(action.query)
+                                                        }
                                                     }
                                                 }
                                             },
@@ -11446,7 +11499,7 @@ class MainActivity : FragmentActivity() {
                                         )
                                         if (findQuery.isNotBlank()) {
                                             Text(
-                                                FindInPagePolicy.matchLabel(findMatchCurrent, findMatchTotal),
+                                                FindInPagePolicy.statusLabel(findMatchCurrent, findMatchTotal, findSearchPending),
                                                 fontSize = 12.sp,
                                                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                                 modifier = Modifier.padding(top = 6.dp)
