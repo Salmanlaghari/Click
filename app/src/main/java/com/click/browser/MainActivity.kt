@@ -1891,6 +1891,43 @@ class MainActivity : FragmentActivity() {
             }
 
             /**
+             * Close every tab at once (tab-switcher overflow menu). Mirrors
+             * closeTabAt's cleanup — Recently Closed push, thumbnail drop,
+             * session destroy — minus the per-tab UNDO snackbar, and ends on
+             * one fresh home tab like the single-close path does. Bulk close
+             * deliberately skips Forgetful Browsing's per-site wipe; wiping
+             * data is the Delete-browsing-data flow's job.
+             */
+            fun closeAllTabs() {
+                cancelPendingTabUndoSnackbar()
+                lastClosedTab = null
+                tabs.toList().forEach { closed ->
+                    approvedExtensionOptionsBasesByTab.remove(closed.id)
+                    RecentlyClosedTabs.push(
+                        title = closed.title,
+                        url = closed.url,
+                        isIncognito = closed.isIncognito,
+                        mode = activeMode,
+                        engine = closed.engine
+                    )
+                    TabThumbnailStore.remove(closed.id)
+                    closed.browserSession?.let { session ->
+                        liveBrowserSessions.remove(session)
+                        try { session.detachFromParent() } catch (_: Exception) { }
+                        try { session.destroy() } catch (_: Exception) { }
+                    }
+                    closed.takePendingGeckoSession()?.let { pending ->
+                        runCatching { pending.close() }
+                    }
+                    closed.webView?.let { liveWebViews.remove(it) }
+                }
+                tabs.clear()
+                tabs.add(TabItem(url = homeUrl(), title = "New Tab"))
+                activeTabIndex = 0
+                showTabsManager = false
+            }
+
+            /**
              * Home action (bottom nav + browser menu): switch TO the home
              * tab instead of overwriting the current one. Before this fix
              * both Home handlers set `currentTab.url = "about:blank"` and
@@ -8406,6 +8443,11 @@ class MainActivity : FragmentActivity() {
                                             // open over a new active tab confused the
                                             // flow (Prince, 2026-12-03).
                                             showTabsManager = false
+                                        },
+                                        onCloseAllTabs = { closeAllTabs() },
+                                        onOpenRecentlyClosed = {
+                                            showTabsManager = false
+                                            showRecentTabs = true
                                         },
                                         onClose = { showTabsManager = false }
                                     )
