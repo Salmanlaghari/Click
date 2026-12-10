@@ -1755,6 +1755,12 @@ class MainActivity : FragmentActivity() {
             LaunchedEffect(Unit) {
                 repository.historyFlow.collect { historyItems = it }
             }
+            // Same for bookmarks: bookmark matches rank above history in
+            // address-bar suggestions (see SearchSuggestions.localMatches).
+            var bookmarkItems by remember { mutableStateOf<List<com.click.browser.data.Bookmark>>(emptyList()) }
+            LaunchedEffect(Unit) {
+                repository.bookmarksFlow.collect { bookmarkItems = it }
+            }
             val theme = remember(activeMode, lightThemeVariant, darkActive) {
                 ModeThemes.forMode(activeMode, dark = darkActive, lightVariant = lightThemeVariant)
             }
@@ -1831,6 +1837,16 @@ class MainActivity : FragmentActivity() {
             }
 
             var showTabsManager by remember { mutableStateOf(false) }
+            // Tab groups for the switcher's filter chips/badges; refreshed
+            // each time the switcher opens.
+            var switcherGroups by remember { mutableStateOf<List<com.click.browser.engine.TabGroup>>(emptyList()) }
+            LaunchedEffect(showTabsManager) {
+                if (showTabsManager) {
+                    switcherGroups = runCatching {
+                        com.click.browser.engine.TabGroupStore.list(this@MainActivity)
+                    }.getOrDefault(emptyList())
+                }
+            }
             // Chrome/Mises-style browser menu (bottom sheet) + recent tabs +
             // delete-browsing-data confirmation.
             var showBrowserMenu by remember { mutableStateOf(false) }
@@ -1894,14 +1910,18 @@ class MainActivity : FragmentActivity() {
              * Close every tab at once (tab-switcher overflow menu). Mirrors
              * closeTabAt's cleanup — Recently Closed push, thumbnail drop,
              * session destroy — minus the per-tab UNDO snackbar, and ends on
-             * one fresh home tab like the single-close path does. Bulk close
-             * deliberately skips Forgetful Browsing's per-site wipe; wiping
-             * data is the Delete-browsing-data flow's job.
+             * one fresh tab. Forgetful Browsing is honoured too: with every
+             * tab gone, each closed non-incognito site was the last one
+             * showing its host, so those hosts are forgotten immediately
+             * (bulk close has no UNDO window to defer to). Closing only
+             * private tabs lands on a fresh private tab, so the user never
+             * silently drops out of the private context.
              */
             fun closeAllTabs() {
                 cancelPendingTabUndoSnackbar()
                 lastClosedTab = null
-                tabs.toList().forEach { closed ->
+                val closedTabs = tabs.toList()
+                closedTabs.forEach { closed ->
                     approvedExtensionOptionsBasesByTab.remove(closed.id)
                     RecentlyClosedTabs.push(
                         title = closed.title,
@@ -1922,9 +1942,33 @@ class MainActivity : FragmentActivity() {
                     closed.webView?.let { liveWebViews.remove(it) }
                 }
                 tabs.clear()
-                tabs.add(TabItem(url = homeUrl(), title = "New Tab"))
+                if (closedTabs.isNotEmpty() && closedTabs.all { it.isIncognito }) {
+                    tabs.add(TabItem(url = "about:blank", title = "Private Tab", isIncognito = true))
+                } else {
+                    tabs.add(TabItem(url = homeUrl(), title = "New Tab"))
+                }
                 activeTabIndex = 0
                 showTabsManager = false
+                // Forgetful Browsing (see the doc above): forget the
+                // distinct hosts no remaining tab shows.
+                val remainingHosts = tabs.map { ForgetfulBrowsing.hostOf(it.url) }
+                val hostsToForget = closedTabs
+                    .filter { !it.isIncognito }
+                    .mapNotNull { ForgetfulBrowsing.hostOf(it.url) }
+                    .distinct()
+                    .filter { host ->
+                        ForgetfulBrowsing.shouldForget(
+                            liveForgetfulBrowsing,
+                            liveForgetfulExceptions,
+                            host,
+                            remainingHosts
+                        )
+                    }
+                if (hostsToForget.isNotEmpty()) {
+                    scope.launch {
+                        hostsToForget.forEach { ForgetfulBrowsing.forgetHost(it) }
+                    }
+                }
             }
 
             /**
@@ -5814,6 +5858,7 @@ class MainActivity : FragmentActivity() {
                                                     ),
                                                     searchEngine = currentSearchEngineSetting,
                                                     historyItems = historyItems,
+                                                    bookmarks = bookmarkItems,
                                                     remoteSuggestionsEnabled = remoteSuggestionsEnabled,
                                                     canGoBack = !showOverlays && currentTab.canGoBack,
                                                     onBack = { currentTab.browserSession.goBackIfPossible() },
@@ -5998,6 +6043,7 @@ class MainActivity : FragmentActivity() {
                                     profileName = userProfileName,
                                     profilePhotoUri = userProfilePhotoUri,
                                     historyItems = historyItems,
+                                                    bookmarks = bookmarkItems,
                                     shieldActive = shieldActive,
                                     onV9ShieldClick = { showV9Shield = true },
                                     onShieldToggle = { toggleDnsShield() },
@@ -8426,6 +8472,7 @@ class MainActivity : FragmentActivity() {
                                     TabSwitcherScreen(
                                         tabs = tabs,
                                         activeTabIndex = activeTabIndex,
+                                        groups = switcherGroups,
                                         theme = theme,
                                         layout = tabSwitcherLayout,
                                         thumbnails = TabThumbnailStore.snapshot(),
