@@ -2476,6 +2476,10 @@ class MainActivity : FragmentActivity() {
             var showClickDiagnostics by remember { mutableStateOf(false) }
             var showFindInPageDialog by remember { mutableStateOf(false) }
             var findQuery by remember { mutableStateOf("") }
+            // Active-match position for the find dialog ("3 of 12"): fed by
+            // GeckoView FinderResult or WebView's find listener.
+            var findMatchCurrent by remember { mutableStateOf(0) }
+            var findMatchTotal by remember { mutableStateOf(0) }
 
             // Tool modal sheets
             var showMusicDetails by remember { mutableStateOf(false) }
@@ -11375,12 +11379,32 @@ class MainActivity : FragmentActivity() {
 
                             // Find in Page overlay
                             if (showFindInPageDialog) {
+                                val captureGeckoFind: (org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.GeckoSession.FinderResult>) -> Unit = { pending ->
+                                    pending.accept { result ->
+                                        findMatchCurrent = result?.current ?: 0
+                                        findMatchTotal = result?.total ?: 0
+                                    }
+                                }
+                                // WebView reports match counts via a find
+                                // listener (0-based ordinal -> store 1-based).
+                                androidx.compose.runtime.DisposableEffect(currentTab.id) {
+                                    val wv = currentTab.webView
+                                    if (currentTab.browserSession !is GeckoBrowserTabSession) {
+                                        wv?.setFindListener { activeOrdinal, totalMatches, _ ->
+                                            findMatchCurrent = activeOrdinal + 1
+                                            findMatchTotal = totalMatches
+                                        }
+                                    }
+                                    onDispose { wv?.setFindListener(null) }
+                                }
                                 val clearFindMatches: () -> Unit = {
                                     val geckoSession = currentTab.browserSession as? GeckoBrowserTabSession
                                     if (geckoSession != null) geckoSession.session.finder.clear()
                                     else currentTab.webView?.clearMatches()
                                 }
                                 val dismissFindInPage: () -> Unit = {
+                                    findMatchCurrent = 0
+                                    findMatchTotal = 0
                                     FindInPagePolicy.dismiss(
                                         clearMatches = clearFindMatches,
                                         hideDialog = { showFindInPageDialog = false }
@@ -11390,21 +11414,28 @@ class MainActivity : FragmentActivity() {
                                     onDismissRequest = dismissFindInPage,
                                     title = { Text("Find in Page") },
                                     text = {
+                                        Column {
                                         OutlinedTextField(
                                             value = findQuery,
                                             onValueChange = { query ->
                                                 findQuery = query
                                                 when (val action = FindInPagePolicy.actionForQuery(query)) {
-                                                    FindInPageAction.Clear -> clearFindMatches()
+                                                    FindInPageAction.Clear -> {
+                                                        findMatchCurrent = 0
+                                                        findMatchTotal = 0
+                                                        clearFindMatches()
+                                                    }
                                                     is FindInPageAction.Search -> {
                                                         val geckoSession = currentTab.browserSession as? GeckoBrowserTabSession
                                                         if (geckoSession != null) {
                                                             geckoSession.session.finder.setDisplayFlags(
                                                                 org.mozilla.geckoview.GeckoSession.FINDER_DISPLAY_HIGHLIGHT_ALL
                                                             )
-                                                            geckoSession.session.finder.find(
-                                                                action.query,
-                                                                org.mozilla.geckoview.GeckoSession.FINDER_FIND_FORWARD
+                                                            captureGeckoFind(
+                                                                geckoSession.session.finder.find(
+                                                                    action.query,
+                                                                    org.mozilla.geckoview.GeckoSession.FINDER_FIND_FORWARD
+                                                                )
                                                             )
                                                         } else currentTab.webView?.findAllAsync(action.query)
                                                     }
@@ -11413,12 +11444,23 @@ class MainActivity : FragmentActivity() {
                                             modifier = Modifier.fillMaxWidth(),
                                             label = { Text("Find text...") }
                                         )
+                                        if (findQuery.isNotBlank()) {
+                                            Text(
+                                                FindInPagePolicy.matchLabel(findMatchCurrent, findMatchTotal),
+                                                fontSize = 12.sp,
+                                                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                                modifier = Modifier.padding(top = 6.dp)
+                                            )
+                                        }
+                                        }
                                     },
                                     confirmButton = {
                                         TextButton(onClick = {
                                             val geckoSession = currentTab.browserSession as? GeckoBrowserTabSession
-                                            if (geckoSession != null) geckoSession.session.finder.find(
-                                                null, org.mozilla.geckoview.GeckoSession.FINDER_FIND_BACKWARDS
+                                            if (geckoSession != null) captureGeckoFind(
+                                                geckoSession.session.finder.find(
+                                                    null, org.mozilla.geckoview.GeckoSession.FINDER_FIND_BACKWARDS
+                                                )
                                             ) else currentTab.webView?.findNext(false)
                                         }) {
                                             Text("Prev")
@@ -11428,8 +11470,10 @@ class MainActivity : FragmentActivity() {
                                         Row {
                                             TextButton(onClick = {
                                                 val geckoSession = currentTab.browserSession as? GeckoBrowserTabSession
-                                                if (geckoSession != null) geckoSession.session.finder.find(
-                                                    null, org.mozilla.geckoview.GeckoSession.FINDER_FIND_FORWARD
+                                                if (geckoSession != null) captureGeckoFind(
+                                                    geckoSession.session.finder.find(
+                                                        null, org.mozilla.geckoview.GeckoSession.FINDER_FIND_FORWARD
+                                                    )
                                                 ) else currentTab.webView?.findNext(true)
                                             }) {
                                                 Text("Next")
