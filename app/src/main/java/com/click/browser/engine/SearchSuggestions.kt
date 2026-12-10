@@ -1,5 +1,6 @@
 package com.click.browser.engine
 
+import com.click.browser.data.Bookmark
 import com.click.browser.data.HistoryItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,16 +12,17 @@ import java.util.concurrent.TimeUnit
 
 /** One row in the address-bar suggestion list. */
 data class SearchSuggestion(
-    /** Display text: a search phrase, or a history entry's title. */
+    /** Display text: a search phrase, or a history/bookmark entry's title. */
     val text: String,
-    /** Set for history matches: picking the row opens this URL directly. */
+    /** Set for history/bookmark matches: picking the row opens this URL directly. */
     val url: String? = null,
-    val fromHistory: Boolean = false
+    val fromHistory: Boolean = false,
+    val fromBookmark: Boolean = false
 )
 
 /**
  * Address-bar search suggestions (1.8.7 overhaul, A-list #2). Two sources:
- * local history matches (instant, offline) and the selected search engine's
+ * local bookmark/history matches (instant, offline) and the selected search engine's
  * public suggest endpoint (the same OpenSearch-style JSON every major engine
  * serves). Queries go only to the user's own selected engine — never to a
  * third party — and any failure simply yields no remote rows.
@@ -65,23 +67,36 @@ object SearchSuggestions {
     }
 
     /**
-     * History rows whose title or URL contains the query (case-insensitive),
-     * one row per URL. [history] must already be newest-first — that is the
-     * order BrowserRepository.historyFlow guarantees — so matches keep that
-     * order without re-sorting on every keystroke.
+     * Local rows whose title or URL contains the query (case-insensitive),
+     * one row per URL. Bookmark matches rank first — a bookmark is a page
+     * the user deliberately saved, so it outranks a merely-visited history
+     * entry, and a URL that is both bookmarked and in history appears once,
+     * as the bookmark. [history] must already be newest-first — that is the
+     * order BrowserRepository.historyFlow guarantees — so history matches
+     * keep that order without re-sorting on every keystroke.
      */
     fun localMatches(
         query: String,
         history: List<HistoryItem>,
+        bookmarks: List<Bookmark> = emptyList(),
         limit: Int = MAX_LOCAL
     ): List<SearchSuggestion> {
         val needle = query.trim().lowercase()
         if (needle.length < 2) return emptyList()
         val seenUrls = HashSet<String>()
-        return history.asSequence()
+        val bookmarkRows = bookmarks.asSequence()
             .filter { it.title.lowercase().contains(needle) || it.url.lowercase().contains(needle) }
             .filter { seenUrls.add(it.url) }
-            .take(limit)
+            .map {
+                SearchSuggestion(
+                    text = it.title.ifBlank { it.url },
+                    url = it.url,
+                    fromBookmark = true
+                )
+            }
+        val historyRows = history.asSequence()
+            .filter { it.title.lowercase().contains(needle) || it.url.lowercase().contains(needle) }
+            .filter { seenUrls.add(it.url) }
             .map {
                 SearchSuggestion(
                     text = it.title.ifBlank { it.url },
@@ -89,7 +104,7 @@ object SearchSuggestions {
                     fromHistory = true
                 )
             }
-            .toList()
+        return (bookmarkRows + historyRows).take(limit).toList()
     }
 
     /**
