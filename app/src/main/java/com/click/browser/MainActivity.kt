@@ -341,6 +341,10 @@ class MainActivity : FragmentActivity() {
     // onDestroy, which runs outside composition. Synced from composable state.
     @Volatile private var clearOnExitCached: Boolean = false
 
+    // Cached copy of the active profile's custom search engines for
+    // formatUrl(), which runs outside composition. Synced from state.
+    @Volatile private var customSearchEnginesCached: List<com.click.browser.engine.CustomSearchEngine> = emptyList()
+
     // Guards the deferred pre-installed-extensions pass: it runs once, after
     // the first successful page load, instead of racing the first page's
     // first composite at startup (1.8.5 ANR fix).
@@ -2248,6 +2252,10 @@ class MainActivity : FragmentActivity() {
             // Address-bar search-engine picker (Prince, 13 Nov): tapping
             // the current engine's badge opens the full engine list.
             var showSearchEnginePicker by remember { mutableStateOf(false) }
+            var showAddCustomEngine by remember { mutableStateOf(false) }
+            var customEngineNameInput by remember { mutableStateOf("") }
+            var customEngineTemplateInput by remember { mutableStateOf("") }
+            var customEngineError by remember { mutableStateOf<String?>(null) }
             val openDownloadsRequested by pendingOpenDownloads.collectAsState()
             LaunchedEffect(openDownloadsRequested) {
                 if (openDownloadsRequested) {
@@ -4042,6 +4050,18 @@ class MainActivity : FragmentActivity() {
                 } catch (_: Exception) {
                     ModePersonalization.defaultSearchEngine(activeMode)
                 }
+            }
+            // Custom search engines for this profile: drive the picker UI,
+            // Settings, and the formatUrl() cache.
+            var customSearchEngines by remember(activeMode) {
+                mutableStateOf<List<com.click.browser.engine.CustomSearchEngine>>(emptyList())
+            }
+            LaunchedEffect(activeMode) {
+                com.click.browser.engine.CustomSearchEngines.flow(this@MainActivity, activeMode)
+                    .collect { engines ->
+                        customSearchEngines = engines
+                        customSearchEnginesCached = engines
+                    }
             }
 
             // Drawer Navigation State (Simple, Dev, Power and shortcuts inside the hamburger menu)
@@ -9273,6 +9293,65 @@ class MainActivity : FragmentActivity() {
                                                     )
                                                 }
                                             }
+                                            // User-added custom engines: selectable,
+                                            // and removable right here.
+                                            customSearchEngines.forEach { custom ->
+                                                androidx.compose.foundation.layout.Row(
+                                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable {
+                                                            showSearchEnginePicker = false
+                                                            currentSearchEngineSetting = custom.name
+                                                            scope.launch {
+                                                                ModePersonalization.setSearchEngine(
+                                                                    this@MainActivity,
+                                                                    activeMode,
+                                                                    custom.name
+                                                                )
+                                                            }
+                                                        }
+                                                        .padding(vertical = 4.dp)
+                                                ) {
+                                                    androidx.compose.material3.RadioButton(
+                                                        selected = custom.name == currentSearchEngineSetting,
+                                                        onClick = null
+                                                    )
+                                                    androidx.compose.material3.Text(
+                                                        custom.name,
+                                                        modifier = Modifier.padding(start = 8.dp).weight(1f)
+                                                    )
+                                                    androidx.compose.material3.IconButton(
+                                                        onClick = {
+                                                            scope.launch {
+                                                                com.click.browser.engine.CustomSearchEngines.remove(
+                                                                    this@MainActivity, activeMode, custom.name
+                                                                )
+                                                                if (currentSearchEngineSetting == custom.name) {
+                                                                    val fallback = ModePersonalization.defaultSearchEngine(activeMode)
+                                                                    currentSearchEngineSetting = fallback
+                                                                    ModePersonalization.setSearchEngine(
+                                                                        this@MainActivity, activeMode, fallback
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    ) {
+                                                        androidx.compose.material3.Icon(
+                                                            androidx.compose.material.icons.Icons.Default.Delete,
+                                                            contentDescription = "Remove ${custom.name}"
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            androidx.compose.material3.TextButton(
+                                                onClick = {
+                                                    customEngineError = null
+                                                    showAddCustomEngine = true
+                                                }
+                                            ) {
+                                                androidx.compose.material3.Text("Add custom engine")
+                                            }
                                         }
                                     },
                                     confirmButton = {
@@ -9285,6 +9364,79 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
 
+                            }
+
+                            // ---- Add custom search engine ----
+                            if (showAddCustomEngine) {
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { showAddCustomEngine = false },
+                                    title = { androidx.compose.material3.Text("Add custom engine") },
+                                    text = {
+                                        androidx.compose.foundation.layout.Column {
+                                            androidx.compose.material3.OutlinedTextField(
+                                                value = customEngineNameInput,
+                                                onValueChange = { customEngineNameInput = it },
+                                                label = { androidx.compose.material3.Text("Name") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            androidx.compose.material3.OutlinedTextField(
+                                                value = customEngineTemplateInput,
+                                                onValueChange = { customEngineTemplateInput = it },
+                                                label = { androidx.compose.material3.Text("Search URL") },
+                                                placeholder = { androidx.compose.material3.Text("https://example.com/search?q=%s") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            androidx.compose.material3.Text(
+                                                "Use %s where the search words go.",
+                                                fontSize = 11.sp,
+                                                color = theme.onSurface.copy(alpha = 0.6f)
+                                            )
+                                            customEngineError?.let { err ->
+                                                androidx.compose.material3.Text(
+                                                    err,
+                                                    fontSize = 12.sp,
+                                                    color = androidx.compose.material3.MaterialTheme.colorScheme.error
+                                                )
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {
+                                        androidx.compose.material3.TextButton(
+                                            onClick = {
+                                                val candidate = com.click.browser.engine.CustomSearchEngine(
+                                                    customEngineNameInput.trim(),
+                                                    customEngineTemplateInput.trim()
+                                                )
+                                                val error = com.click.browser.engine.CustomSearchEngines.validate(
+                                                    candidate.name, candidate.template, customSearchEngines
+                                                )
+                                                if (error != null) {
+                                                    customEngineError = error
+                                                } else {
+                                                    showAddCustomEngine = false
+                                                    customEngineNameInput = ""
+                                                    customEngineTemplateInput = ""
+                                                    currentSearchEngineSetting = candidate.name
+                                                    scope.launch {
+                                                        com.click.browser.engine.CustomSearchEngines.add(
+                                                            this@MainActivity, activeMode, candidate
+                                                        )
+                                                        ModePersonalization.setSearchEngine(
+                                                            this@MainActivity, activeMode, candidate.name
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        ) { androidx.compose.material3.Text("Add") }
+                                    },
+                                    dismissButton = {
+                                        androidx.compose.material3.TextButton(
+                                            onClick = { showAddCustomEngine = false }
+                                        ) { androidx.compose.material3.Text("Cancel") }
+                                    }
+                                )
                             }
 
                             @Composable
@@ -9343,8 +9495,10 @@ class MainActivity : FragmentActivity() {
                                         }
                                     },
                                     currentSearchEngineSetting = currentSearchEngineSetting,
+                                    customSearchEngines = customSearchEngines,
                                     onSearchEngineChange = { engine ->
-                                        val offered = ModePersonalization.searchEngines(activeMode)
+                                        val offered = ModePersonalization.searchEngines(activeMode) +
+                                            customSearchEngines.map { it.name }
                                         if (engine in offered) {
                                             currentSearchEngineSetting = engine
                                             scope.launch {
@@ -12229,7 +12383,7 @@ class MainActivity : FragmentActivity() {
 
     private fun formatUrl(input: String, searchEngine: String): String =
         formatBrowserInputUrl(input, searchEngine) { engine, query ->
-            ModePersonalization.searchUrl(engine, query)
+            ModePersonalization.searchUrl(engine, query, customSearchEnginesCached)
         }
 
     private fun dismissBrowserKeyboard() {

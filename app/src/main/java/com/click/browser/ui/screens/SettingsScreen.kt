@@ -80,6 +80,7 @@ fun SettingsScreen(
     onModeChange: (BrowserMode) -> Unit,
     currentSearchEngineSetting: String,
     onSearchEngineChange: (String) -> Unit,
+    customSearchEngines: List<com.click.browser.engine.CustomSearchEngine> = emptyList(),
     // --- Browser suite (tabs, accessibility, language, downloads) ---
     onOpenTabGroups: () -> Unit,
     onOpenAccessibility: () -> Unit,
@@ -225,7 +226,8 @@ fun SettingsScreen(
                         "Applies to the ${activeMode.display().title} profile.",
                         fontSize = 11.sp, color = theme.onSurface.copy(alpha = 0.6f)
                     )
-                    val engines = ModePersonalization.searchEngines(activeMode)
+                    val engines = ModePersonalization.searchEngines(activeMode) +
+                        customSearchEngines.map { it.name }
                     engines.forEach { engine ->
                         Row(
                             modifier = Modifier
