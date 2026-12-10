@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -68,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.click.browser.TabItem
 import com.click.browser.engine.ModeTheme
+import com.click.browser.engine.TabGroup
+import com.click.browser.engine.TabGroupFilter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -92,6 +96,7 @@ fun TabSwitcherScreen(
     onCloseTab: (Int) -> Unit,
     onNewTab: () -> Unit,
     onClose: () -> Unit,
+    groups: List<TabGroup> = emptyList(),
     animationsEnabled: Boolean = true,
     // Settings → Tabs: "grid" (default card grid) or "list" (compact rows).
     layout: String = "grid"
@@ -109,11 +114,14 @@ fun TabSwitcherScreen(
     val tabIndexById = remember(tabIds) {
         tabIds.mapIndexed { index, id -> id to index }.toMap()
     }
-    val filtered = remember(tabs, query) {
-        if (query.isBlank()) tabs
+    var selectedGroupId by remember { mutableStateOf<String?>(null) }
+    val filtered = remember(tabs, query, groups, selectedGroupId) {
+        val bySearch = if (query.isBlank()) tabs
         else tabs.filter {
             it.title.contains(query, ignoreCase = true) || it.url.contains(query, ignoreCase = true)
         }
+        val visibleIds = TabGroupFilter.visibleTabIds(groups, selectedGroupId)
+        if (visibleIds == null) bySearch else bySearch.filter { it.id in visibleIds }
     }
     // Premium UI v2: staggered card entry + animated close.
     val animScope = rememberCoroutineScope()
@@ -203,6 +211,69 @@ fun TabSwitcherScreen(
                     cursorColor = theme.primary
                 )
             )
+
+            // Group filter chips (only when the user actually has groups):
+            // "All" plus one chip per group with its colour and open count.
+            if (groups.isNotEmpty()) {
+                val openIds = tabs.map { it.id }.toSet()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val allSelected = TabGroupFilter.visibleTabIds(groups, selectedGroupId) == null
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (allSelected) theme.primary else theme.surfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.clickable { selectedGroupId = null }
+                    ) {
+                        Text(
+                            "All tabs",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (allSelected) androidx.compose.ui.graphics.Color.White else theme.onSurface,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    groups.forEach { group ->
+                        val selected = group.id == selectedGroupId
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) theme.primary else theme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.clickable { selectedGroupId = group.id }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(androidx.compose.ui.graphics.Color(group.color))
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "${group.name} · ${TabGroupFilter.openCount(group, openIds)}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) androidx.compose.ui.graphics.Color.White else theme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (filtered.isEmpty() && selectedGroupId != null) {
+                Text(
+                    "No open tabs in this group.",
+                    color = theme.onSurface.copy(alpha = 0.6f),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            }
 
             if (layout == "list") {
                 // Compact list layout (Settings → Tabs): one row per tab —
@@ -494,6 +565,24 @@ fun TabSwitcherScreen(
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = theme.background,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                TabGroupFilter.groupOf(groups, tab.id)?.let { group ->
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = androidx.compose.ui.graphics.Color(group.color).copy(alpha = 0.9f),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(6.dp)
+                                    ) {
+                                        Text(
+                                            group.name,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = androidx.compose.ui.graphics.Color.White,
+                                            maxLines = 1,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
