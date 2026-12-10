@@ -1755,6 +1755,12 @@ class MainActivity : FragmentActivity() {
             LaunchedEffect(Unit) {
                 repository.historyFlow.collect { historyItems = it }
             }
+            // Same for bookmarks: bookmark matches rank above history in
+            // address-bar suggestions (see SearchSuggestions.localMatches).
+            var bookmarkItems by remember { mutableStateOf<List<com.click.browser.data.Bookmark>>(emptyList()) }
+            LaunchedEffect(Unit) {
+                repository.bookmarksFlow.collect { bookmarkItems = it }
+            }
             val theme = remember(activeMode, lightThemeVariant, darkActive) {
                 ModeThemes.forMode(activeMode, dark = darkActive, lightVariant = lightThemeVariant)
             }
@@ -5777,6 +5783,7 @@ class MainActivity : FragmentActivity() {
                                                     ),
                                                     searchEngine = currentSearchEngineSetting,
                                                     historyItems = historyItems,
+                                                    bookmarks = bookmarkItems,
                                                     remoteSuggestionsEnabled = remoteSuggestionsEnabled,
                                                     canGoBack = !showOverlays && currentTab.canGoBack,
                                                     onBack = { currentTab.browserSession.goBackIfPossible() },
@@ -5961,6 +5968,7 @@ class MainActivity : FragmentActivity() {
                                     profileName = userProfileName,
                                     profilePhotoUri = userProfilePhotoUri,
                                     historyItems = historyItems,
+                                                    bookmarks = bookmarkItems,
                                     shieldActive = shieldActive,
                                     onV9ShieldClick = { showV9Shield = true },
                                     onShieldToggle = { toggleDnsShield() },

@@ -58,6 +58,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LocationOn
@@ -282,6 +283,7 @@ fun ClickHomeScreen(
     recentlyClosedTabs: List<ClosedTab> = emptyList(),
     onReopenRecentTab: (ClosedTab) -> Unit = {},
     historyItems: List<HistoryItem> = emptyList(),
+    bookmarks: List<Bookmark> = emptyList(),
     onV9ShieldClick: () -> Unit = {},
     onShieldToggle: () -> Unit = {},
     onGamesClick: () -> Unit = {},
@@ -381,6 +383,7 @@ fun ClickHomeScreen(
                     onSearchEngineClick = onSearchEngineClick,
                     onQrScanClick = onQrScanClick,
                     historyItems = historyItems,
+                    bookmarks = bookmarks,
                     remoteSuggestionsEnabled = remoteSuggestionsEnabled
                 )
                 HomeTopRow(
@@ -403,6 +406,7 @@ fun ClickHomeScreen(
                     onSearchEngineClick = onSearchEngineClick,
                     onQrScanClick = onQrScanClick,
                     historyItems = historyItems,
+                    bookmarks = bookmarks,
                     remoteSuggestionsEnabled = remoteSuggestionsEnabled
                 )
                 // No greeting row in Power (Prince's top-bar rule), but the
@@ -430,6 +434,7 @@ fun ClickHomeScreen(
                     onSearchEngineClick = onSearchEngineClick,
                     onQrScanClick = onQrScanClick,
                     historyItems = historyItems,
+                    bookmarks = bookmarks,
                     remoteSuggestionsEnabled = remoteSuggestionsEnabled
                 )
                 // Developer has no greeting row either; same profile row.
@@ -857,15 +862,16 @@ private fun rememberSearchSuggestions(
     active: Boolean,
     searchEngine: String,
     historyItems: List<HistoryItem>,
-    remoteEnabled: Boolean = true
+    remoteEnabled: Boolean = true,
+    bookmarks: List<Bookmark> = emptyList()
 ): List<SearchSuggestion> {
     var suggestions by remember { mutableStateOf<List<SearchSuggestion>>(emptyList()) }
-    LaunchedEffect(query, active, searchEngine, historyItems, remoteEnabled) {
+    LaunchedEffect(query, active, searchEngine, historyItems, bookmarks, remoteEnabled) {
         if (!active || query.trim().length < 2) {
             suggestions = emptyList()
             return@LaunchedEffect
         }
-        val local = SearchSuggestions.localMatches(query, historyItems)
+        val local = SearchSuggestions.localMatches(query, historyItems, bookmarks)
         suggestions = local
         if (!remoteEnabled) return@LaunchedEffect
         delay(250)
@@ -899,7 +905,11 @@ private fun SearchSuggestionList(
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Icon(
-                        imageVector = if (suggestion.fromHistory) Icons.Default.History else Icons.Default.Search,
+                        imageVector = when {
+                            suggestion.fromBookmark -> Icons.Default.Bookmark
+                            suggestion.fromHistory -> Icons.Default.History
+                            else -> Icons.Default.Search
+                        },
                         contentDescription = null,
                         tint = theme.onSurface.copy(alpha = 0.55f),
                         modifier = Modifier.size(17.dp)
@@ -942,6 +952,7 @@ private fun SmartSearchBar(
     onSearchEngineClick: () -> Unit = {},
     onQrScanClick: () -> Unit = {},
     historyItems: List<HistoryItem> = emptyList(),
+    bookmarks: List<Bookmark> = emptyList(),
     remoteSuggestionsEnabled: Boolean = true
 ) {
     var query by remember { mutableStateOf("") }
@@ -957,7 +968,7 @@ private fun SmartSearchBar(
         }
     }
     var fieldFocused by remember { mutableStateOf(false) }
-    val suggestions = rememberSearchSuggestions(query, fieldFocused, searchEngine, historyItems, remoteSuggestionsEnabled)
+    val suggestions = rememberSearchSuggestions(query, fieldFocused, searchEngine, historyItems, remoteSuggestionsEnabled, bookmarks)
     val pickSuggestion: (SearchSuggestion) -> Unit = { suggestion ->
         query = ""
         keyboardController?.hide()
@@ -2812,6 +2823,7 @@ fun CompactBrowseBar(
     onExtensionActionClick: (String) -> Unit = {},
     onSearchEngineClick: () -> Unit = {},
     historyItems: List<HistoryItem> = emptyList(),
+    bookmarks: List<Bookmark> = emptyList(),
     remoteSuggestionsEnabled: Boolean = true,
     // Clean display label for internal pages whose raw URL is noise (an
     // extension page's moz-extension://… URL): the caller passes the
@@ -2850,7 +2862,7 @@ fun CompactBrowseBar(
     }
     // Suggestions show only while the user is actually editing the bar.
     val editingBar = barFocused && editText.isNotBlank()
-    val suggestions = rememberSearchSuggestions(editText, editingBar, searchEngine, historyItems, remoteSuggestionsEnabled)
+    val suggestions = rememberSearchSuggestions(editText, editingBar, searchEngine, historyItems, remoteSuggestionsEnabled, bookmarks)
     val pickSuggestion: (SearchSuggestion) -> Unit = { suggestion ->
         val target = suggestion.url ?: suggestion.text
         editText = target
