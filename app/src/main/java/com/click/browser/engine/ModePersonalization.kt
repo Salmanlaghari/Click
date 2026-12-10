@@ -67,10 +67,25 @@ object ModePersonalization {
     }
 
     /**
-     * Builds the search URL for an engine name. [encodedQuery] must already be
+     * Builds the search URL for an engine name, resolving user-added custom
+     * engines from [customs] first. [encodedQuery] must already be
      * URL-encoded. Legacy names from earlier builds are mapped too.
      */
-    fun searchUrl(engine: String, encodedQuery: String): String = when (engine) {
+    fun searchUrl(
+        engine: String,
+        encodedQuery: String,
+        customs: List<CustomSearchEngine> = emptyList()
+    ): String {
+        // Case-insensitive to match validation/add/remove in
+        // CustomSearchEngines: a saved selection whose casing differs from
+        // the stored engine name must still resolve to that engine.
+        customs.firstOrNull { it.name.equals(engine, ignoreCase = true) }?.let {
+            return CustomSearchEngines.buildUrl(it.template, encodedQuery)
+        }
+        return builtinSearchUrl(engine, encodedQuery)
+    }
+
+    private fun builtinSearchUrl(engine: String, encodedQuery: String): String = when (engine) {
         "Google" -> "https://www.google.com/search?q=$encodedQuery"
         "Bing" -> "https://www.bing.com/search?q=$encodedQuery"
         "Yahoo" -> "https://search.yahoo.com/search?p=$encodedQuery"
@@ -205,8 +220,12 @@ object ModePersonalization {
         context.profileDataStoreFor(mode).data.map { prefs ->
             val saved = prefs[engineKey(mode)]
             // Any known engine is honoured (the address-bar picker offers
-            // the full list, not just this mode's Settings shortlist).
-            if (saved != null && allSearchEngines.contains(saved)) saved
+            // the full list, not just this mode's Settings shortlist). A
+            // user-added custom engine name is honoured too.
+            val customs = CustomSearchEngines.decode(prefs[CustomSearchEngines.KEY])
+            if (saved != null &&
+                (allSearchEngines.contains(saved) || customs.any { it.name == saved })
+            ) saved
             else defaultSearchEngine(mode)
         }
 
