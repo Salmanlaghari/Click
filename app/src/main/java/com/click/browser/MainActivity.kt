@@ -11419,13 +11419,20 @@ class MainActivity : FragmentActivity() {
                                 // instance it was set on.
                                 val findWebView = currentTab.webView
                                 val findSession = currentTab.browserSession
-                                androidx.compose.runtime.DisposableEffect(currentTab.id, findWebView, findSession) {
+                                // Keyed on findGeneration as well, so a query
+                                // change swaps in a listener bound to the new
+                                // generation (and disposes the old one).
+                                androidx.compose.runtime.DisposableEffect(currentTab.id, findWebView, findSession, findGeneration) {
+                                    val generation = findGeneration
                                     if (findSession !is GeckoBrowserTabSession) {
                                         findWebView?.setFindListener { activeOrdinal, totalMatches, isDoneCounting ->
                                             // While counting is in progress the
                                             // totals are not final (reported as
-                                            // -1); only publish completed counts.
-                                            if (isDoneCounting) {
+                                            // -1); only publish completed counts
+                                            // that belong to the current search —
+                                            // a queued callback from the previous
+                                            // query must not resurrect its counts.
+                                            if (isDoneCounting && generation == findGeneration) {
                                                 findSearchPending = false
                                                 findMatchCurrent = activeOrdinal + 1
                                                 findMatchTotal = totalMatches
