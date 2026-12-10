@@ -76,7 +76,10 @@ object ModePersonalization {
         encodedQuery: String,
         customs: List<CustomSearchEngine> = emptyList()
     ): String {
-        customs.firstOrNull { it.name == engine }?.let {
+        // Case-insensitive to match validation/add/remove in
+        // CustomSearchEngines: a saved selection whose casing differs from
+        // the stored engine name must still resolve to that engine.
+        customs.firstOrNull { it.name.equals(engine, ignoreCase = true) }?.let {
             return CustomSearchEngines.buildUrl(it.template, encodedQuery)
         }
         return builtinSearchUrl(engine, encodedQuery)

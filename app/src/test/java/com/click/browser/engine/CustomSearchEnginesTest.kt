@@ -88,4 +88,19 @@ class CustomSearchEnginesTest {
             ModePersonalization.searchUrl("Nope", "test", customs)
         )
     }
+
+    @Test
+    fun searchUrlResolvesCustomNamesCaseInsensitively() {
+        // Validation/add/remove treat custom names case-insensitively, so a
+        // saved selection with different casing must still resolve.
+        val customs = listOf(wiki)
+        assertEquals(
+            "https://en.wikipedia.org/w/index.php?search=test",
+            ModePersonalization.searchUrl("wiki", "test", customs)
+        )
+        assertEquals(
+            "https://en.wikipedia.org/w/index.php?search=test",
+            ModePersonalization.searchUrl("WIKI", "test", customs)
+        )
+    }
 }
