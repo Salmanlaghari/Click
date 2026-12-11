@@ -347,6 +347,12 @@ internal class GeckoBrowserTabSession(
     /** True between onPageStart and onPageStop: a load in flight explains
      *  a quiet surface, so the paint watchdog stands down. */
     @Volatile private var pageLoadInFlight = false
+    /** elapsedRealtime of the current load's onPageStart, and of the last
+     *  host onPause. Together they let the paint watchdog tell a live
+     *  in-flight load from one whose renderer died silently while the app
+     *  was backgrounded (see geckoLoadInFlightBlocksPaintWatchdog). */
+    @Volatile private var pageLoadStartedAtElapsedMs = 0L
+    @Volatile private var lastBackgroundedAtElapsedMs = 0L
     /** Incremented per recovery dispatch; a stale watchdog must never clear
      *  the in-progress flag of a newer attempt. */
     @Volatile private var recoveryWatchdogToken = 0L
@@ -638,6 +644,7 @@ internal class GeckoBrowserTabSession(
 
             override fun onPageStart(session: GeckoSession, url: String) {
                 pageLoadInFlight = true
+                pageLoadStartedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
                 paintSignalCount += 1
                 // A newer navigation supersedes any scheduled silent reload
                 // of a suppressed restore/background failure. (The retry
@@ -1168,6 +1175,7 @@ internal class GeckoBrowserTabSession(
 
     override fun onPause() {
         hostResumed = false
+        lastBackgroundedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
         // Loads in flight across this backgrounding are network-suspended by
         // the OS; the tracker must not treat their transient failures as
         // genuine page failures when their callbacks land around resume.
@@ -1223,7 +1231,12 @@ internal class GeckoBrowserTabSession(
                     hostResumed = hostResumed,
                     sessionOpen = session.isOpen,
                     hasRealPage = hasRealPage,
-                    loadInFlight = pageLoadInFlight,
+                    loadInFlight = geckoLoadInFlightBlocksPaintWatchdog(
+                        loadInFlight = pageLoadInFlight,
+                        loadStartedAtElapsedMs = pageLoadStartedAtElapsedMs,
+                        lastBackgroundedAtElapsedMs = lastBackgroundedAtElapsedMs,
+                        nowElapsedMs = android.os.SystemClock.elapsedRealtime()
+                    ),
                     recoveryRequired = rendererRecoveryRequired,
                     recoveryInProgress = rendererRecoveryInProgress,
                     signOfLifeSeen = paintSignalCount != signalsAtArm

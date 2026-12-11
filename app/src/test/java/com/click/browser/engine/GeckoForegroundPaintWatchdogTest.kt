@@ -66,6 +66,52 @@ class GeckoForegroundPaintWatchdogTest {
     }
 
     @Test
+    fun aLoadStartedBeforeBackgroundingDoesNotBlockTheWatchdog() {
+        // Renderer died silently mid-load while backgrounded: onPageStop
+        // never arrives, so this load must not stand the watchdog down.
+        assertFalse(
+            geckoLoadInFlightBlocksPaintWatchdog(
+                loadInFlight = true,
+                loadStartedAtElapsedMs = 1_000L,
+                lastBackgroundedAtElapsedMs = 2_000L,
+                nowElapsedMs = 3_000L
+            )
+        )
+    }
+
+    @Test
+    fun aYoungLoadStartedAfterBackgroundingStillBlocks() {
+        assertTrue(
+            geckoLoadInFlightBlocksPaintWatchdog(
+                loadInFlight = true,
+                loadStartedAtElapsedMs = 5_000L,
+                lastBackgroundedAtElapsedMs = 2_000L,
+                nowElapsedMs = 6_000L
+            )
+        )
+        assertFalse(
+            geckoLoadInFlightBlocksPaintWatchdog(
+                loadInFlight = false,
+                loadStartedAtElapsedMs = 5_000L,
+                lastBackgroundedAtElapsedMs = 2_000L,
+                nowElapsedMs = 6_000L
+            )
+        )
+    }
+
+    @Test
+    fun aVeryOldLoadNeverBlocks() {
+        assertFalse(
+            geckoLoadInFlightBlocksPaintWatchdog(
+                loadInFlight = true,
+                loadStartedAtElapsedMs = 5_000L,
+                lastBackgroundedAtElapsedMs = 2_000L,
+                nowElapsedMs = 5_000L + GECKO_LOAD_IN_FLIGHT_STALE_MS
+            )
+        )
+    }
+
+    @Test
     fun anExistingRecoveryOwnsTheTab() {
         assertFalse(fire(recoveryRequired = true))
         assertFalse(fire(recoveryInProgress = true))

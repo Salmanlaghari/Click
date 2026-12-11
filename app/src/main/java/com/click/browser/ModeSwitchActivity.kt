@@ -58,6 +58,8 @@ class ModeSwitchActivity : ComponentActivity() {
     private var sourceProcessExited = false
     private var targetActivityFocused = false
     private var canRetry = false
+    /** True once startActivity for the target profile succeeded. */
+    private var targetLaunched = false
     private var statusText by mutableStateOf("Preparing the new browser profile…")
     private var handoffJob: Job? = null
     private var receiverRegistered = false
@@ -234,8 +236,10 @@ class ModeSwitchActivity : ComponentActivity() {
                 if (advanceIntro) putExtra(V9Engine.EXTRA_ADVANCE_INTRO, true)
             }
             startActivity(target)
+            targetLaunched = true
         } catch (error: Throwable) {
             Log.e(TAG, "Could not open Click in the target browser profile", error)
+            targetLaunched = false
             canRetry = true
             statusText = "Click is still open. Tap below to retry the new profile."
             return
@@ -243,8 +247,17 @@ class ModeSwitchActivity : ComponentActivity() {
         lifecycleScope.launch {
             delay(TARGET_FOCUS_TIMEOUT_MS)
             if (!targetActivityFocused) {
-                canRetry = true
-                statusText = "Click is still open. Tap below if the new profile has not appeared."
+                if (targetLaunched) {
+                    // The target profile was launched; its focus broadcast
+                    // was simply missed (or it came up behind us). Leaving
+                    // this bridge alive only strands a zombie card in
+                    // Recents, so finish it. The retry UI below stays for
+                    // the case where the launch itself failed.
+                    finishAndRemoveTask()
+                } else {
+                    canRetry = true
+                    statusText = "Click is still open. Tap below if the new profile has not appeared."
+                }
             }
         }
     }
