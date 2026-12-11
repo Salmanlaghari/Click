@@ -32,19 +32,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,9 +56,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.click.browser.engine.BrowserTabEngine
@@ -76,9 +68,6 @@ import com.click.browser.engine.ModeTheme
 /**
  * Premium UI v2 (Prince-approved design).
  *
- * - [ChromeTopBar]: single-row Chrome-like top bar — back, forward, rounded
- *   address bar, tab-count badge, ⋮ browser menu. Replaces the old 2-row
- *   BrowserTopBar + separate TabStrip.
  * - [FeatureMenuFabOverlay]: always-visible bottom-left circular menu button.
  *   Expands an animated feature grid panel (scale + fade, spring feel).
  *   Mode chips (Simple / Developer / Power) sit above the grid.
@@ -131,114 +120,6 @@ val ALL_FEATURES: List<FeatureDef> = listOf(
     FeatureDef(FeatureId.HELP_FEEDBACK, "Help", Icons.Default.HelpOutline),
     FeatureDef(FeatureId.GAMES, "Games", Icons.Default.SportsEsports),
 )
-
-// ---------------------------------------------------------------------------
-// Chrome-like single-row top bar (approved design)
-// ---------------------------------------------------------------------------
-
-@Composable
-fun ChromeTopBar(
-    theme: ModeTheme,
-    currentUrl: String,
-    canGoBack: Boolean,
-    canGoForward: Boolean,
-    tabCount: Int,
-    onBack: () -> Unit,
-    onForward: () -> Unit,
-    onNavigate: (String) -> Unit,
-    onTabCounterClick: () -> Unit,
-    onMenuClick: () -> Unit,
-) {
-    var textInput by remember(currentUrl) { mutableStateOf(currentUrl) }
-    val accent = theme.primary
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(theme.topBarBg)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onBack, enabled = canGoBack, modifier = Modifier.size(38.dp)) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                tint = theme.onTopBar.copy(alpha = if (canGoBack) 1f else 0.35f)
-            )
-        }
-        IconButton(onClick = onForward, enabled = canGoForward, modifier = Modifier.size(38.dp)) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = "Forward",
-                tint = theme.onTopBar.copy(alpha = if (canGoForward) 1f else 0.35f)
-            )
-        }
-        OutlinedTextField(
-            value = textInput,
-            onValueChange = { textInput = it },
-            modifier = Modifier.weight(1f),
-            textStyle = TextStyle(fontSize = 13.sp, color = theme.onSurface),
-            singleLine = true,
-            placeholder = {
-                Text(
-                    "Search or enter address",
-                    fontSize = 13.sp,
-                    color = theme.onSurface.copy(alpha = 0.45f)
-                )
-            },
-            shape = RoundedCornerShape(24.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = accent.copy(alpha = 0.7f),
-                unfocusedBorderColor = accent.copy(alpha = 0.35f),
-                focusedContainerColor = theme.surfaceVariant.copy(alpha = 0.5f),
-                unfocusedContainerColor = theme.surfaceVariant.copy(alpha = 0.5f),
-                cursorColor = accent
-            ),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { onNavigate(textInput) }),
-            leadingIcon = {
-                // Lock for real web pages (http/https); search icon for
-                // anything else (about:blank, file://, typed queries…).
-                val isWebPage = currentUrl.startsWith("http://") ||
-                    currentUrl.startsWith("https://")
-                if (isWebPage) {
-                    Icon(
-                        Icons.Default.Lock,
-                        contentDescription = "Secure",
-                        tint = androidx.compose.ui.graphics.Color(0xFF22C55E),
-                        modifier = Modifier.size(16.dp)
-                    )
-                } else {
-                    Icon(
-                        Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = theme.onSurface.copy(alpha = 0.5f),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        // Tab counter badge → opens the visual tab switcher (Mises-style)
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = 0.15f))
-                .clickable(onClick = onTabCounterClick)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = tabCount.toString(),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = accent
-            )
-        }
-        IconButton(onClick = onMenuClick, modifier = Modifier.size(38.dp)) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Browser menu", tint = theme.onTopBar)
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Bottom-left FAB menu overlay (always visible)

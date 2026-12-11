@@ -45,6 +45,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ripple
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -5087,12 +5089,13 @@ class MainActivity : FragmentActivity() {
                                 }
 
                                 // Hamburger menu items in order (50+ categorized working options)
-                                item { DrawerCategoryHeader(title = "1. Browser Core Modes") }
+                                item { DrawerCategoryHeader(title = "Browser Core Modes") }
                                 item {
                                     DrawerItem(
                                         label = BrowserMode.SIMPLE.display().title,
                                         subtitle = BrowserMode.SIMPLE.display().tagline,
-                                        icon = Icons.Default.Filter1, color = Color(0xFF3B82F6)
+                                        icon = Icons.Default.Filter1, color = Color(0xFF3B82F6),
+                                        selected = activeMode == BrowserMode.SIMPLE
                                     ) {
                                         scope.launch {
                                             drawerState.close()
@@ -5110,7 +5113,8 @@ class MainActivity : FragmentActivity() {
                                     DrawerItem(
                                         label = BrowserMode.DEVELOPER.display().title,
                                         subtitle = BrowserMode.DEVELOPER.display().tagline,
-                                        icon = Icons.Default.Filter2, color = Color(0xFF7C3AED)
+                                        icon = Icons.Default.Filter2, color = Color(0xFF7C3AED),
+                                        selected = activeMode == BrowserMode.DEVELOPER
                                     ) {
                                         scope.launch {
                                             drawerState.close()
@@ -5126,7 +5130,8 @@ class MainActivity : FragmentActivity() {
                                     DrawerItem(
                                         label = BrowserMode.HACK.display().title,
                                         subtitle = BrowserMode.HACK.display().tagline,
-                                        icon = Icons.Default.Filter3, color = Color(0xFFDC2626)
+                                        icon = Icons.Default.Filter3, color = Color(0xFFDC2626),
+                                        selected = activeMode == BrowserMode.HACK
                                     ) {
                                         scope.launch {
                                             drawerState.close()
@@ -5143,6 +5148,7 @@ class MainActivity : FragmentActivity() {
                                         label = BrowserMode.ADVANCED.display().title,
                                         subtitle = BrowserMode.ADVANCED.display().tagline,
                                         icon = Icons.Default.Filter4, color = Color(0xFF06B6D4),
+                                        selected = activeMode == BrowserMode.ADVANCED,
                                         onInfoClick = { showAdvanceSpecs = true }
                                     ) {
                                         scope.launch {
@@ -5158,7 +5164,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
 
-                                item { DrawerCategoryHeader(title = "2. Navigation & Core Features") }
+                                item { DrawerCategoryHeader(title = "Navigation & Core Features") }
                                 item {
                                     DrawerItem(label = "New Tab", icon = Icons.Default.Add, color = Color(0xFF10B981)) {
                                         scope.launch {
@@ -5263,7 +5269,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
 
-                                item { DrawerCategoryHeader(title = "3. Media Players & Tools") }
+                                item { DrawerCategoryHeader(title = "Media Players & Tools") }
                                 item {
                                     DrawerItem(label = "Device Music Player", icon = Icons.Default.MusicNote, color = Color(0xFFEC4899)) {
                                         scope.launch { drawerState.close(); showMusicDetails = true }
@@ -5307,7 +5313,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
 
-                                item { DrawerCategoryHeader(title = "4. Power & Performance Utilities") }
+                                item { DrawerCategoryHeader(title = "Power & Performance Utilities") }
                                 item {
                                     DrawerItem(label = "RAM Booster & Optimizer", icon = Icons.Default.Speed, color = Color(0xFF34D399)) {
                                         scope.launch {
@@ -5519,7 +5525,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
 
-                                item { DrawerCategoryHeader(title = "5. WebView Settings Control") }
+                                item { DrawerCategoryHeader(title = "WebView Settings Control") }
                                 item {
                                     DrawerItem(label = "Toggle AdBlocker Guard", icon = Icons.Default.Shield, color = Color(0xFFEF4444)) {
                                         scope.launch {
@@ -5591,7 +5597,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
 
-                                item { DrawerCategoryHeader(title = "6. DevTools & Console Options") }
+                                item { DrawerCategoryHeader(title = "DevTools & Console Options") }
                                 item {
                                     DrawerItem(label = "Toggle DevTools Overlay", icon = Icons.Default.Layers, color = Color(0xFF818CF8)) {
                                         scope.launch {
@@ -5617,8 +5623,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
 
-                                item { DrawerCategoryHeader(title = "7. Power Mode") }
-                                item { DrawerCategoryHeader(title = "8. AI & Privacy Guards") }
+                                item { DrawerCategoryHeader(title = "AI & Privacy Guards") }
                                 item {
                                     DrawerItem(label = "AI Chat Assistant", icon = Icons.Default.AutoAwesome, color = Color(0xFF4FC3FF)) {
                                         scope.launch {
@@ -5633,7 +5638,7 @@ class MainActivity : FragmentActivity() {
                                         scope.launch { drawerState.close(); showPrivacyGuards = true }
                                     }
                                 }
-                                item { DrawerCategoryHeader(title = "9. About & System Info") }
+                                item { DrawerCategoryHeader(title = "About & System Info") }
                                 item {
                                     DrawerItem(label = "System Diagnostic Benchmark", icon = Icons.Default.Dns, color = Color(0xFF60A5FA)) {
                                         scope.launch {
@@ -12800,9 +12805,14 @@ fun DrawerItem(
     subtitle: String? = null,
     onInfoClick: (() -> Unit)? = null,
     enabled: Boolean = true,
+    // Current-mode rows pass true: a check marks the active mode.
+    selected: Boolean = false,
     onClick: () -> Unit = {}
 ) {
-    var pressed by remember { mutableStateOf(false) }
+    // Press-scale driven by the interaction source, so it always resets
+    // when the press ends (the old hand-set flag stayed pressed forever).
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.95f else 1f, label = "drawer_item_scale")
 
     Card(
@@ -12813,8 +12823,11 @@ fun DrawerItem(
                 scaleX = scale
                 scaleY = scale
             }
-            .clickable(enabled = enabled) {
-                pressed = true
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                enabled = enabled
+            ) {
                 onClick()
             }
             .shadow(4.dp, shape = RoundedCornerShape(10.dp))
@@ -12862,6 +12875,14 @@ fun DrawerItem(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+            if (selected) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = "Current mode",
+                    tint = color,
+                    modifier = Modifier.size(18.dp)
+                )
             }
             // Optional trailing info button (used by the Advance mode entry
             // to open the "About Advance Mode" specifications sheet).

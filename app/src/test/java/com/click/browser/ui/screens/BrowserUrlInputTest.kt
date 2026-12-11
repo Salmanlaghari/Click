@@ -61,25 +61,31 @@ class BrowserUrlInputTest {
     }
 
     @Test
-    fun displayUrlForBarDropsSchemeAndLeadsWithTheSiteName() {
+    fun displayUrlForBarShowsHostOnly() {
         assertEquals("example.com", displayUrlForBar("https://example.com"))
         assertEquals("example.com", displayUrlForBar("https://example.com/"))
         assertEquals("example.com", displayUrlForBar("http://example.com"))
+        // Deep pages: path and query are dropped, host only.
         assertEquals(
-            "en.wikipedia.org/wiki/Click",
+            "en.wikipedia.org",
             displayUrlForBar("https://en.wikipedia.org/wiki/Click")
         )
         assertEquals(
-            "shop.example.pk/item/42?color=blue",
+            "shop.example.pk",
             displayUrlForBar("https://shop.example.pk/item/42?color=blue")
         )
+        // A leading www. is stripped; other subdomains stay.
+        assertEquals("example.com", displayUrlForBar("https://www.example.com/a?b=1"))
+        assertEquals("example.com", displayUrlForBar("https://WWW.example.com/"))
+        // Port stays (it is part of where the page lives); userinfo goes.
         assertEquals(
-            "example.com:8080/a",
+            "example.com:8080",
             displayUrlForBar("http://example.com:8080/a")
         )
         assertEquals("example.com:8080", displayUrlForBar("http://example.com:8080"))
+        assertEquals("example.com", displayUrlForBar("https://user@example.com/x"))
         assertEquals(
-            "Example.COM/Path",
+            "Example.COM",
             displayUrlForBar("HTTPS://Example.COM/Path")
         )
         assertEquals("example.com", displayUrlForBar("HtTp://example.com/"))

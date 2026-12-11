@@ -10,7 +10,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
@@ -160,29 +162,23 @@ fun BookmarksScreen(
                         onClick = { importLauncher.launch("text/html") },
                         enabled = !isImporting
                     ) {
-                        Icon(Icons.Filled.FileUpload, contentDescription = "Import bookmarks from Chrome")
+                        Icon(Icons.Filled.FileUpload, contentDescription = "Import bookmarks")
                     }
                 }
             )
         }
     ) { padding ->
         if (bookmarks.isEmpty()) {
-            Column(
+            EmptyState(
+                icon = Icons.Default.Bookmark,
+                title = "No bookmarks saved yet",
+                subtitle = "Pages you bookmark will show up here.",
+                actionLabel = if (isImporting) null else "Import bookmarks",
+                onAction = if (isImporting) null else ({ importLauncher.launch("text/html") }),
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("No bookmarks saved yet.")
-                Spacer(Modifier.height(8.dp))
-                TextButton(
-                    onClick = { importLauncher.launch("text/html") },
-                    enabled = !isImporting
-                ) {
-                    Text(if (isImporting) "Importing..." else "Import bookmarks from Chrome")
-                }
-            }
+                    .padding(padding)
+            )
         } else {
             LazyColumn(modifier = Modifier.padding(padding)) {
                 if (folders.isNotEmpty()) {
@@ -211,14 +207,12 @@ fun BookmarksScreen(
                 }
                 if (visibleBookmarks.isEmpty()) {
                     item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("No bookmarks in this folder.")
-                        }
+                        EmptyState(
+                            icon = Icons.Default.FolderOpen,
+                            title = "No bookmarks in this folder",
+                            actionLabel = "Show all bookmarks",
+                            onAction = { selectedFolderFilter = null }
+                        )
                     }
                 }
                 items(visibleBookmarks) { bookmark ->
@@ -536,19 +530,24 @@ fun HistoryScreen(
                 )
             }
             if (history.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("No history recorded.", color = theme.onBackground.copy(alpha = 0.6f))
-                }
+                EmptyState(
+                    icon = Icons.Default.History,
+                    title = "No history yet",
+                    subtitle = "Pages you visit will show up here.",
+                    accent = theme.primary,
+                    contentColor = theme.onBackground,
+                    modifier = Modifier.fillMaxSize()
+                )
             } else if (visibleHistory.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("No matches for your search.", color = theme.onBackground.copy(alpha = 0.6f))
-                }
+                EmptyState(
+                    icon = Icons.Default.Search,
+                    title = "No matches for your search",
+                    actionLabel = "Clear search",
+                    onAction = { searchQuery = "" },
+                    accent = theme.primary,
+                    contentColor = theme.onBackground,
+                    modifier = Modifier.fillMaxSize()
+                )
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(visibleHistory) { item ->
