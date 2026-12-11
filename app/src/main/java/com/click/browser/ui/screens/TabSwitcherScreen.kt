@@ -306,7 +306,7 @@ fun TabSwitcherScreen(
                     }
                 }
             }
-            if (filtered.isEmpty() && selectedGroupId != null) {
+            if (filtered.isEmpty() && selectedGroupId != null && query.isBlank()) {
                 Text(
                     "No open tabs in this group.",
                     color = theme.onSurface.copy(alpha = 0.6f),
@@ -315,7 +315,18 @@ fun TabSwitcherScreen(
                 )
             }
 
-            if (layout == "list") {
+            if (filtered.isEmpty() && query.isNotBlank()) {
+                EmptyState(
+                    icon = Icons.Default.Search,
+                    title = "No tabs match your search",
+                    subtitle = "Try a different title or site name.",
+                    actionLabel = "Clear search",
+                    onAction = { query = "" },
+                    accent = theme.primary,
+                    contentColor = theme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (layout == "list") {
                 // Compact list layout (Settings → Tabs): one row per tab —
                 // small thumbnail, title + URL, close button. Same data and
                 // callbacks as the grid; no swipe/animation layer here.
@@ -385,7 +396,7 @@ fun TabSwitcherScreen(
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = tab.url.ifBlank { "about:blank" },
+                                        text = tabHostLabel(tab.url),
                                         fontSize = 11.sp,
                                         color = theme.onSurface.copy(alpha = 0.55f),
                                         maxLines = 1,
@@ -640,7 +651,7 @@ fun TabSwitcherScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = tab.url.ifBlank { "about:blank" },
+                                    text = tabHostLabel(tab.url),
                                     fontSize = 10.sp,
                                     color = theme.onSurface.copy(alpha = 0.55f),
                                     maxLines = 1,
@@ -655,5 +666,18 @@ fun TabSwitcherScreen(
             }
             } // end grid layout branch
         }
+    }
+}
+
+/**
+ * Card URL line: host only (same clean label as the address bar), or
+ * "New tab" for a blank tab — never the raw full URL / about:blank.
+ */
+private fun tabHostLabel(url: String): String {
+    val trimmed = url.trim()
+    return if (trimmed.isEmpty() || trimmed.equals("about:blank", ignoreCase = true)) {
+        "New tab"
+    } else {
+        displayUrlForBar(trimmed)
     }
 }

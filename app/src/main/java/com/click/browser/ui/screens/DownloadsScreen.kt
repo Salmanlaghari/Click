@@ -21,6 +21,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -569,14 +570,12 @@ fun DownloadsScreen(
                 )
             ) {
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 64.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("No downloads yet.")
-                    }
+                    EmptyState(
+                        icon = Icons.Default.Download,
+                        title = "No downloads yet",
+                        subtitle = "Files you download will show up here.",
+                        modifier = Modifier.padding(top = 40.dp)
+                    )
                 }
             }
         }

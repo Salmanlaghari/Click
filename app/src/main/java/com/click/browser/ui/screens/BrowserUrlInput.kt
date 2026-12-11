@@ -23,10 +23,10 @@ internal fun formatBrowserInputUrl(
 }
 
 /**
- * Display form of [url] for the address bar when it is NOT being edited
- * (1.8.7 overhaul, A-list #3): the scheme is dropped so the site name leads,
- * and a bare root page shows just its host. Deep pages keep host + path +
- * query (the single-line field scrolls the rest out of view). Non-HTTP(S)
+ * Display form of [url] for the address bar when it is NOT being edited:
+ * host only (scheme, path, query and a leading "www." are dropped; a
+ * non-default port stays, since it is part of where the page lives), so the
+ * site name is the whole label — the locked clean address bar. Non-HTTP(S)
  * values (blank, about:, click://…) pass through unchanged. Tapping the bar
  * switches back to the full URL for editing — this function is display-only
  * and never used to navigate.
@@ -45,9 +45,9 @@ internal fun displayUrlForBar(url: String): String {
         return trimmed
     }
     val rest = trimmed.substring(schemeEnd + 3)
-    val firstSlash = rest.indexOf('/')
-    if (firstSlash < 0) return rest
-    // Root page (nothing after the host but an optional lone slash): host only.
-    val afterHost = rest.substring(firstSlash)
-    return if (afterHost == "/") rest.substring(0, firstSlash) else rest
+    // Authority = up to the first path/query/fragment delimiter; drop any
+    // userinfo ("user@host") so only the host (plus port) is shown.
+    val authority = rest.takeWhile { it != '/' && it != '?' && it != '#' }
+    val host = authority.substringAfterLast('@')
+    return if (host.startsWith("www.", ignoreCase = true)) host.substring(4) else host
 }

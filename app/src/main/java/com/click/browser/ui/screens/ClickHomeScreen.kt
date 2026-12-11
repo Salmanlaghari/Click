@@ -96,6 +96,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ripple
@@ -563,9 +564,8 @@ fun ClickHomeScreen(
             }
         }
 
-        // Bottom nav overlays the content (aligned BottomCenter) — without this
-        // padding the last items hide behind it with nothing to scroll.
-        Spacer(modifier = Modifier.height(96.dp))
+        // Bottom-nav clearance comes from the Column's bottom = 96.dp
+        // padding above (a second 96.dp spacer here doubled it).
     }
     } // Box: wallpaper background + content
 }
@@ -2531,7 +2531,7 @@ fun ClickBottomNav(
                     // left the gradient painting a square — restored to
                     // the pre-1.8.9 round button on Prince's order.)
                     .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF72583D), Color(0xFFAA865C), Color(0xFFC7AE8A))))
+                    .background(Brush.linearGradient(listOf(theme.primary, theme.secondary)))
                     .border(2.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                     .clickable(
                         interactionSource = aiInteraction,
@@ -3106,8 +3106,12 @@ fun CompactBrowseBar(
                             onValueChange = { editText = it },
                             singleLine = true,
                             maxLines = 1,
+                            // Host label leads the bar: SemiBold 14sp while
+                            // not editing; plain 13sp for the full URL
+                            // while editing.
                             textStyle = androidx.compose.ui.text.TextStyle(
-                                fontSize = 13.sp,
+                                fontSize = if (barFocused) 13.sp else 14.sp,
+                                fontWeight = if (barFocused) FontWeight.Normal else FontWeight.SemiBold,
                                 color = theme.onSurface
                             ),
                             decorationBox = { innerTextField ->
@@ -3281,11 +3285,15 @@ fun MisesBottomBar(
     onMenu: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     Surface(
         color = theme.topBarBg,
         shadowElevation = 8.dp,
         modifier = modifier.fillMaxWidth()
     ) {
+      Column(modifier = Modifier.fillMaxWidth()) {
+        // Hairline separating the bar from the page above it.
+        HorizontalDivider(color = theme.onTopBar.copy(alpha = 0.12f), thickness = 1.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3293,7 +3301,10 @@ fun MisesBottomBar(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onHome, modifier = Modifier.size(44.dp)) {
+            IconButton(
+                onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHome() },
+                modifier = Modifier.size(48.dp)
+            ) {
                 Icon(
                     Icons.Default.Home,
                     contentDescription = "Home",
@@ -3301,7 +3312,10 @@ fun MisesBottomBar(
                     modifier = Modifier.size(22.dp)
                 )
             }
-            IconButton(onClick = onBookmark, modifier = Modifier.size(44.dp)) {
+            IconButton(
+                onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onBookmark() },
+                modifier = Modifier.size(48.dp)
+            ) {
                 Icon(
                     if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                     contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark this page",
@@ -3309,7 +3323,10 @@ fun MisesBottomBar(
                     modifier = Modifier.size(22.dp)
                 )
             }
-            IconButton(onClick = onSearch, modifier = Modifier.size(44.dp)) {
+            IconButton(
+                onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onSearch() },
+                modifier = Modifier.size(48.dp)
+            ) {
                 Icon(
                     Icons.Default.Search,
                     contentDescription = "Search or type URL",
@@ -3317,7 +3334,10 @@ fun MisesBottomBar(
                     modifier = Modifier.size(22.dp)
                 )
             }
-            IconButton(onClick = onFeatures, modifier = Modifier.size(44.dp)) {
+            IconButton(
+                onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onFeatures() },
+                modifier = Modifier.size(48.dp)
+            ) {
                 Icon(
                     Icons.Default.Apps,
                     contentDescription = "All Features",
@@ -3325,7 +3345,10 @@ fun MisesBottomBar(
                     modifier = Modifier.size(22.dp)
                 )
             }
-            IconButton(onClick = onExtensions, modifier = Modifier.size(44.dp)) {
+            IconButton(
+                onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onExtensions() },
+                modifier = Modifier.size(48.dp)
+            ) {
                 Icon(
                     Icons.Default.Extension,
                     contentDescription = "Installed add-ons",
@@ -3333,7 +3356,10 @@ fun MisesBottomBar(
                     modifier = Modifier.size(22.dp)
                 )
             }
-            IconButton(onClick = onTabs, modifier = Modifier.size(44.dp)) {
+            IconButton(
+                onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onTabs() },
+                modifier = Modifier.size(48.dp)
+            ) {
                 BadgedBox(
                     badge = {
                         Badge(
@@ -3357,7 +3383,10 @@ fun MisesBottomBar(
                     )
                 }
             }
-            IconButton(onClick = onMenu, modifier = Modifier.size(44.dp)) {
+            IconButton(
+                onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onMenu() },
+                modifier = Modifier.size(48.dp)
+            ) {
                 Icon(
                     Icons.Default.MoreVert,
                     contentDescription = "Browser menu",
@@ -3366,6 +3395,7 @@ fun MisesBottomBar(
                 )
             }
         }
+      }
     }
 }
 
@@ -3471,7 +3501,7 @@ fun AiQuickFab(
             modifier = Modifier
                 .shadow(10.dp, RoundedCornerShape(28.dp), spotColor = theme.primary)
                 .clip(RoundedCornerShape(28.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF72583D), Color(0xFFAA865C))))
+                .background(Brush.linearGradient(listOf(theme.primary, theme.secondary)))
                 .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(28.dp))
                 .pointerInput(Unit) {
                     detectDragGestures(
