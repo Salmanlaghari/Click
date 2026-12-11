@@ -175,6 +175,8 @@
         <!-- Keeps a visible task alive while the browser process changes profiles. -->
         <activity
             android:name=".ModeSwitchActivity"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
             android:process=":mode_switch"
             android:taskAffinity="${applicationId}.mode_switch"
             android:exported="false"

@@ -266,7 +266,11 @@ fun FeatureMenuFabOverlay(
                                         .semantics {
                                             contentDescription = availabilityDescription
                                         }
-                                        .clickable(enabled = availability.enabled) { onFeature(feature.id) }
+                                        // Disabled-looking tiles stay clickable so the tap
+                                        // reaches handleFeature, which toasts WHY the
+                                        // feature is unavailable on this tab. The greyed
+                                        // visual state above is unchanged.
+                                        .clickable { onFeature(feature.id) }
                                 ) {
                                     Box(
                                         modifier = Modifier

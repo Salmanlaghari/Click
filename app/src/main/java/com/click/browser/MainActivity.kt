@@ -171,11 +171,12 @@ class TabItem(
      * Home (Prince's stuck-junk-page report, 14 Nov 2026).
      *
      * Only GeckoView popup tabs record an opener: window.open is a
-     * Gecko-only path here, and WebView (private) tabs never set this —
+     * Gecko-only path here, and WebView tabs never set this —
      * their Back fallback stays the plain go-Home behaviour.
      */
     val openerTabId: String? = initialOpenerTabId
-    /** Regular tabs default to GeckoView; private tabs stay on WebView. */
+    /** Simple regular tabs run on WebView; Developer/Hack/Advance regular
+     *  tabs and ALL private tabs run on GeckoView (see defaultBrowserTabEngine). */
     var engine by mutableStateOf(initialEngine)
 
     internal var browserSession: BrowserTabSession? by mutableStateOf(
@@ -2803,13 +2804,22 @@ class MainActivity : FragmentActivity() {
             var showVpn by remember { mutableStateOf(false) }
             // Help & Feedback screen.
             var showHelp by remember { mutableStateOf(false) }
+            // Plain remember + consuming the extra: an Activity recreation
+            // (rotation, process death) must not replay the intro, and
+            // rememberSaveable would persist the initial true across it.
             var showHackIntro by remember {
-                mutableStateOf(intent.getBooleanExtra(V9Engine.EXTRA_HACK_INTRO, false))
+                mutableStateOf(
+                    intent.getBooleanExtra(V9Engine.EXTRA_HACK_INTRO, false)
+                        .also { intent.removeExtra(V9Engine.EXTRA_HACK_INTRO) }
+                )
             }
             // Advance Mode signature moment: full-screen 5s teal intro
             // after an Advance engine boot. Tap to skip.
             var showAdvanceIntro by remember {
-                mutableStateOf(intent.getBooleanExtra(V9Engine.EXTRA_ADVANCE_INTRO, false))
+                mutableStateOf(
+                    intent.getBooleanExtra(V9Engine.EXTRA_ADVANCE_INTRO, false)
+                        .also { intent.removeExtra(V9Engine.EXTRA_ADVANCE_INTRO) }
+                )
             }
             // "About Advance Mode" specifications sheet.
             var showAdvanceSpecs by remember { mutableStateOf(false) }
@@ -2968,8 +2978,17 @@ class MainActivity : FragmentActivity() {
                 val resolved = runCatching {
                     packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
                 }.getOrNull()
-                if (resolved == null ||
-                    resolved.activityInfo.packageName == packageName
+                // Package visibility (targetSdk 36): resolveActivity returns
+                // null for an installed app that is not visible to Click
+                // (the manifest <queries> declares almost nothing), so a
+                // null resolve must NOT by itself kill the handoff — the
+                // launch below is attempted anyway and an
+                // ActivityNotFoundException there falls back exactly as
+                // before. The own-package refusal is preserved for both a
+                // resolved target and an explicitly addressed one.
+                val explicitTargetPackage = intent.component?.packageName ?: intent.getPackage()
+                if (resolved?.activityInfo?.packageName == packageName ||
+                    explicitTargetPackage == packageName
                 ) {
                     val fallback = ExternalSchemePolicy.fallbackUrlOf(rawUrl)
                     return if (fallback != null) {
@@ -2978,11 +2997,14 @@ class MainActivity : FragmentActivity() {
                         ExternalHandoffResult.NotHandled
                     }
                 }
-                val appLabel = runCatching {
-                    packageManager.getApplicationLabel(
-                        packageManager.getApplicationInfo(resolved.activityInfo.packageName, 0)
-                    ).toString()
-                }.getOrDefault(resolved.activityInfo.packageName)
+                val targetPackage = resolved?.activityInfo?.packageName ?: explicitTargetPackage
+                val appLabel = targetPackage?.let { pkg ->
+                    runCatching {
+                        packageManager.getApplicationLabel(
+                            packageManager.getApplicationInfo(pkg, 0)
+                        ).toString()
+                    }.getOrDefault(pkg)
+                } ?: "another app"
                 return when (ExternalSchemePolicy.launchDecision(hasUserGesture)) {
                     ExternalLaunchDecision.LAUNCH_NOW -> {
                         val launched = runCatching { startActivity(intent) }.isSuccess
@@ -6902,6 +6924,44 @@ class MainActivity : FragmentActivity() {
                                                                     )
                                                                 }
 
+                                                                // Renderer process death (API 26+; minSdk is 26): without
+                                                                // this the system kills the whole app process when a
+                                                                // WebView renderer dies (OOM/background kill). Returning
+                                                                // true keeps Click alive; the dead WebView can never be
+                                                                // reused, so destroy it, detach it from its tab, and
+                                                                // bump the session generation so the tab is rebuilt
+                                                                // fresh and reloads its remembered URL.
+                                                                override fun onRenderProcessGone(
+                                                                    view: WebView?,
+                                                                    detail: android.webkit.RenderProcessGoneDetail?
+                                                                ): Boolean {
+                                                                    val dead = view ?: return true
+                                                                    android.util.Log.w(
+                                                                        "WebViewRenderer",
+                                                                        "Renderer process gone (crashed=" + (detail?.didCrash() == true) + "); rebuilding tab"
+                                                                    )
+                                                                    val ownerTab = tabs.firstOrNull { it.webView === dead }
+                                                                    ownerTab?.let { tab ->
+                                                                        dead.url?.takeIf { it.isNotBlank() }?.let { tab.url = it }
+                                                                        tab.isPageLoading = false
+                                                                        tab.loadProgress = 0
+                                                                    }
+                                                                    (dead.parent as? android.view.ViewGroup)?.removeView(dead)
+                                                                    liveBrowserSessions.removeAll {
+                                                                        (it as? WebViewBrowserTabSession)?.webView === dead
+                                                                    }
+                                                                    liveWebViews.remove(dead)
+                                                                    if (ownerTab != null && ownerTab.webView === dead) {
+                                                                        ownerTab.webView = null
+                                                                    }
+                                                                    runCatching { dead.destroy() }
+                                                                    // Recreate the AndroidView: the current tab gets a
+                                                                    // fresh WebView (dead tab) or its existing session
+                                                                    // reattached (background tab died).
+                                                                    browserSessionGeneration += 1
+                                                                    return true
+                                                                }
+
                                                                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                                                     // Never hijack subframes; never manually re-load a redirect
                                                                     // (reload loops reset scroll position — page feels unscrollable).
@@ -10408,8 +10468,8 @@ class MainActivity : FragmentActivity() {
                                                 "Advance has a separate store that starts empty; " +
                                                 "app data is not copied across."
                                         val engineDisclosure =
-                                            "WebView website data is separate by mode. Gecko shares one context " +
-                                                "Simple, Developer, and Power; Advance uses a separate context."
+                                            "Each mode keeps its own separate website data and cookies, " +
+                                                "so a sign-in in one mode does not carry across to another."
                                         val switchDisclosure = listOf(
                                             "Switching restarts Click.",
                                             engineDisclosure,

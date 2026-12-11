@@ -119,6 +119,30 @@ internal fun foregroundPaintWatchdogShouldFire(
     !destroyed && selected && hostResumed && sessionOpen && hasRealPage &&
         !loadInFlight && !recoveryRequired && !recoveryInProgress && !signOfLifeSeen
 
+/**
+ * Whether an in-flight load still explains a quiet surface for the paint
+ * watchdog. A load that started BEFORE the app was last backgrounded does
+ * not: if its renderer died silently while backgrounded, onPageStop never
+ * arrives, the flag sticks, and the watchdog would stand down forever on
+ * a blank tab. Such a load only keeps blocking while it is still young
+ * and began after the last backgrounding (i.e. the renderer was provably
+ * alive since the foreground return); a load older than
+ * [GECKO_LOAD_IN_FLIGHT_STALE_MS] never blocks. The watchdog's own
+ * sign-of-life check still protects a healthy load that paints or stops
+ * during the grace period after resume.
+ */
+internal const val GECKO_LOAD_IN_FLIGHT_STALE_MS = 5 * 60_000L
+
+internal fun geckoLoadInFlightBlocksPaintWatchdog(
+    loadInFlight: Boolean,
+    loadStartedAtElapsedMs: Long,
+    lastBackgroundedAtElapsedMs: Long,
+    nowElapsedMs: Long
+): Boolean =
+    loadInFlight &&
+        loadStartedAtElapsedMs > lastBackgroundedAtElapsedMs &&
+        nowElapsedMs - loadStartedAtElapsedMs < GECKO_LOAD_IN_FLIGHT_STALE_MS
+
 /** What one recovery attempt should do with the tab's GeckoSession. */
 internal enum class GeckoRecoveryPlan {
     IN_PROGRESS,
@@ -226,8 +250,9 @@ internal interface BrowserTabNavigation {
  * The rendering/lifecycle owner for one Click tab.
  *
  * The view may be detached and reattached when Compose switches tabs. Only the
- * tab LRU path should destroy the underlying view. GeckoView is the regular-tab
- * provider; private tabs remain on WebView pending verified cleanup.
+ * tab LRU path should destroy the underlying view. Simple regular tabs run on
+ * WebView; Developer/Hack/Advance regular tabs and all private tabs run on
+ * GeckoView (see [defaultBrowserTabEngine]).
  */
 internal interface BrowserTabSession : BrowserTabNavigation {
     val view: View
@@ -242,7 +267,7 @@ internal interface BrowserTabSession : BrowserTabNavigation {
     fun destroy()
 }
 
-/** Compatibility adapter retained for private tabs and explicit legacy screens. */
+/** Adapter for WebView tabs (Simple regular tabs) and explicit legacy screens. */
 internal class WebViewBrowserTabSession(
     val webView: WebView,
 ) : BrowserTabSession {
