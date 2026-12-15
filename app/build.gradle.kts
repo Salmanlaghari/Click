@@ -263,12 +263,20 @@ dependencies {
 // dex-size.txt beside the R8 mapping/configuration/seeds/usage outputs.
 tasks.register("reportReleaseDexSize") {
     doLast {
-        val apk = layout.buildDirectory
-            .file("outputs/apk/release/app-release.apk").get().asFile
-        if (!apk.exists()) {
-            println("reportReleaseDexSize: no release APK at ${apk.path}, skipping.")
-            return@doLast
-        }
+        // This build uses AGP's default release APK output (no custom APK
+        // naming / applicationIdSuffix on release). Search the output dir
+        // instead of hardcoding the file name, and fail loudly if no APK is
+        // there — a silently skipped DEX report would hide exactly the
+        // regression this task exists to catch.
+        val apkDir = layout.buildDirectory
+            .dir("outputs/apk/release").get().asFile
+        val apk = apkDir.listFiles { f -> f.extension == "apk" }
+            ?.singleOrNull()
+            ?: throw GradleException(
+                "reportReleaseDexSize: expected exactly one release APK in " +
+                    "${apkDir.path}, found: " +
+                    (apkDir.list()?.joinToString() ?: "<dir missing>")
+            )
         var total = 0L
         val lines = mutableListOf<String>()
         ZipFile(apk).use { zip ->
@@ -298,6 +306,8 @@ tasks.register("reportReleaseDexSize") {
         out.writeText(report)
     }
 }
+// matching+configureEach (not tasks.named) because AGP registers variant
+// assemble tasks lazily; this stays correct regardless of registration order.
 tasks.matching { it.name == "assembleRelease" }.configureEach {
     finalizedBy("reportReleaseDexSize")
 }

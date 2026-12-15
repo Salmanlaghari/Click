@@ -7,13 +7,17 @@
 # AndroidX WebKit, ML Kit, Media3) ship their own consumer rules for their
 # reflection entry points — do not duplicate them as blanket keeps.
 
-# WebView JavascriptInterface bridges (VideoGrabberBridge, DevToolsBridge,
-# UserscriptBridge, WebRtcTestBridge, PasswordBridge): JS calls these methods
+# WebView JavascriptInterface bridges: JS calls @JavascriptInterface methods
 # BY NAME via addJavascriptInterface, so the annotated method names must
 # survive. That is the only name-based contract — JS reaches the bridge via
 # the string name given to addJavascriptInterface, not the class name, and
 # un-annotated members are unreachable from JS. Bridge classes themselves are
 # instantiated from Kotlin, so reachability keeps them; no class keep needed.
+# (Currently WebRtcTestBridge is the @JavascriptInterface user; DevTools/
+# userscript/password bridges use GeckoView WebExtensions/WebMessageListener,
+# not addJavascriptInterface. The matcher stays `class *` on purpose: it is
+# scoped by the annotation, so it only ever keeps annotated methods, and it
+# also covers any library/future bridge outside the engine package.)
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
@@ -22,7 +26,9 @@
 # name in the manifest, so keep the class name + no-arg constructor. Members
 # are dispatched through framework supertypes (Application/Service/Receiver
 # lifecycle overrides), which R8 preserves — `{ *; }` would needlessly block
-# shrinking/obfuscation of every member.
+# shrinking/obfuscation of every member. These are standard components with
+# no reflective public-method entry points beyond framework lifecycle; if one
+# is ever added, keep that exact method here, not `{ *; }`.
 -keep class com.click.browser.ClickApplication {
     public <init>();
 }
