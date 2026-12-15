@@ -94,6 +94,15 @@ fun DownloadsScreen(
     var openWithTarget by remember { mutableStateOf<OpenWithTarget?>(null) }
     // APK whose install is waiting on the "install unknown apps" allowance.
     var apkPermissionTarget by remember { mutableStateOf<OpenWithTarget?>(null) }
+    // Settings → Downloads: open files with another app (system chooser).
+    var externalManager by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        externalManager = com.click.browser.engine.DownloadSettings.externalManager(context)
+    }
+    // Record awaiting the delete-or-remove choice (delete mode = Ask).
+    var pendingDeleteRecord by remember {
+        mutableStateOf<com.click.browser.engine.ClickDownloadRecord?>(null)
+    }
     /**
      * Opens a finished file. APKs get Click's own install flow instead of
      * the generic Open-With sheet: straight to the system installer when
@@ -143,6 +152,19 @@ fun DownloadsScreen(
             } else {
                 apkPermissionTarget = target
             }
+        } else if (externalManager) {
+            // Manage downloads with another app: Android's own chooser.
+            val view = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(target.uri, target.mimeType ?: "*/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val launched = try {
+                context.startActivity(Intent.createChooser(view, "Open with"))
+                true
+            } catch (_: Exception) {
+                false
+            }
+            if (!launched) openWithTarget = target
         } else {
             openWithTarget = target
         }
@@ -183,6 +205,32 @@ fun DownloadsScreen(
     var retryToken by remember { mutableStateOf(0) }
     var isRetrying by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    /**
+     * Remove a finished download honouring Settings → Downloads →
+     * "Delete or remove downloads": delete the file, history only, or
+     * ask (the dialog below).
+     */
+    fun requestRemoveRecord(record: com.click.browser.engine.ClickDownloadRecord) {
+        scope.launch {
+            when (
+                com.click.browser.engine.BrowserSettingsPolicy.downloadDeleteAction(
+                    com.click.browser.engine.DownloadSettings.deleteMode(context)
+                )
+            ) {
+                com.click.browser.engine.BrowserSettingsPolicy.DownloadDeleteAction.ASK_USER ->
+                    pendingDeleteRecord = record
+                com.click.browser.engine.BrowserSettingsPolicy.DownloadDeleteAction.DELETE_FILE_AND_HISTORY ->
+                    com.click.browser.engine.ClickDownloadEngine.dismiss(
+                        context, mode, record.id, deleteFile = true
+                    )
+                com.click.browser.engine.BrowserSettingsPolicy.DownloadDeleteAction.HISTORY_ONLY ->
+                    com.click.browser.engine.ClickDownloadEngine.dismiss(
+                        context, mode, record.id, deleteFile = false
+                    )
+            }
+        }
+    }
 
     /** Re-posts a response download's progress notification after a
      *  Pause/Resume tap here, so the status bar reflects the new state
@@ -434,11 +482,7 @@ fun DownloadsScreen(
                     ClickDownloadRow(
                         record = record,
                         onOpen = { handleOpenTarget(openWithTargetForRecord(context, record)) },
-                        onDismiss = {
-                            scope.launch {
-                                com.click.browser.engine.ClickDownloadEngine.dismiss(context, mode, record.id)
-                            }
-                        }
+                        onDismiss = { requestRemoveRecord(record) }
                     )
                 }
                 items(completed, key = { it.id }) { item ->
@@ -486,11 +530,7 @@ fun DownloadsScreen(
                                 }
                             }
                         },
-                        onDismiss = {
-                            scope.launch {
-                                com.click.browser.engine.ClickDownloadEngine.dismiss(context, mode, record.id)
-                            }
-                        }
+                        onDismiss = { requestRemoveRecord(record) }
                     )
                 }
                 items(failed, key = { it.id }) { item ->
@@ -603,6 +643,44 @@ fun DownloadsScreen(
             dismissButton = {
                 TextButton(onClick = { apkPermissionTarget = null }) {
                     Text("Not now")
+                }
+            }
+        )
+    }
+
+    pendingDeleteRecord?.let { record ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteRecord = null },
+            title = { Text("Delete or remove download?") },
+            text = {
+                Text(
+                    "\"${record.fileName}\" — delete the file from your device, " +
+                        "or only remove it from download history?"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteRecord = null
+                    scope.launch {
+                        com.click.browser.engine.ClickDownloadEngine.dismiss(
+                            context, mode, record.id, deleteFile = true
+                        )
+                    }
+                }) { Text("Delete file") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        pendingDeleteRecord = null
+                        scope.launch {
+                            com.click.browser.engine.ClickDownloadEngine.dismiss(
+                                context, mode, record.id, deleteFile = false
+                            )
+                        }
+                    }) { Text("History only") }
+                    TextButton(onClick = { pendingDeleteRecord = null }) {
+                        Text("Cancel")
+                    }
                 }
             }
         )

@@ -87,6 +87,19 @@ object AppSettings {
     val CLICK_ACCOUNT_JSON = stringPreferencesKey("click_account_json")
     /** Offer / use Android autofill (Credential Manager + system service). Default ON. */
     val AUTOFILL_ENABLED = booleanPreferencesKey("autofill_enabled")
+    /** Save-password offer mode: "ask" (default) | "never" — Settings → Passwords. */
+    val SAVE_PASSWORD_MODE = stringPreferencesKey("save_password_mode")
+    /** Hosts that must never get a save-password offer — Settings → Passwords → Exceptions. */
+    val SAVE_PASSWORD_EXCEPTIONS = stringSetPreferencesKey("save_password_exceptions")
+    /** Open links in other apps: "ask" (default) | "open" | "never" — Settings → Links. */
+    val OPEN_LINKS_MODE = stringPreferencesKey("open_links_mode")
+    /** Removing a finished download: "ask" (default) | "file" | "history". */
+    val DOWNLOAD_DELETE_MODE = stringPreferencesKey("download_delete_mode")
+    /** Open downloaded files with another app (system chooser) instead of
+     *  Click's in-app open-with sheet. Default OFF. */
+    val DOWNLOAD_EXTERNAL_MANAGER = booleanPreferencesKey("download_external_manager")
+    /** Automatic Play update check on app start. Default ON. */
+    val UPDATE_AUTO_CHECK = booleanPreferencesKey("update_auto_check")
 
     // ---- Settings/Reports/Themes suite (PR: feature/settings-reports-themes) ----
     /** Theme mode: "auto" (follow system) | "light" | "dark" | "scheduled". */

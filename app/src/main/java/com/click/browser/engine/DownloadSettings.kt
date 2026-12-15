@@ -64,6 +64,45 @@ object DownloadSettings {
         }
     }
 
+    /** Removing a finished download: ask / delete file / history only. Default ASK. */
+    suspend fun deleteMode(context: Context): BrowserSettingsPolicy.DownloadDeleteMode = try {
+        BrowserSettingsPolicy.normalizeDownloadDeleteMode(
+            context.dataStore.data.map { it[AppSettings.DOWNLOAD_DELETE_MODE] }.first()
+        )
+    } catch (e: Exception) {
+        Log.w(TAG, "delete mode read failed", e)
+        BrowserSettingsPolicy.DownloadDeleteMode.ASK
+    }
+
+    suspend fun setDeleteMode(
+        context: Context,
+        mode: BrowserSettingsPolicy.DownloadDeleteMode
+    ) {
+        try {
+            context.dataStore.edit {
+                it[AppSettings.DOWNLOAD_DELETE_MODE] =
+                    BrowserSettingsPolicy.downloadDeleteModeValue(mode)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "delete mode write failed", e)
+        }
+    }
+
+    /** Open downloads with another app (system chooser). Default OFF. */
+    suspend fun externalManager(context: Context): Boolean = try {
+        context.dataStore.data.map { it[AppSettings.DOWNLOAD_EXTERNAL_MANAGER] }.first() ?: false
+    } catch (e: Exception) {
+        Log.w(TAG, "external manager read failed", e); false
+    }
+
+    suspend fun setExternalManager(context: Context, enabled: Boolean) {
+        try {
+            context.dataStore.edit { it[AppSettings.DOWNLOAD_EXTERNAL_MANAGER] = enabled }
+        } catch (e: Exception) {
+            Log.w(TAG, "external manager write failed", e)
+        }
+    }
+
     suspend fun customUri(context: Context): Uri? = try {
         context.dataStore.data.map { it[AppSettings.DOWNLOAD_CUSTOM_URI] }.first()
             ?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }

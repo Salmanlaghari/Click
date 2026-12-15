@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.click.browser.engine.BrowserSettingsPolicy
 import com.click.browser.engine.DownloadSettings
 import com.click.browser.engine.ModeTheme
 import kotlinx.coroutines.launch
@@ -41,6 +42,10 @@ fun DownloadSettingsScreen(
     var displayPath by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf(false) }
     var notificationsOn by remember { mutableStateOf(true) }
+    var deleteMode by remember {
+        mutableStateOf(BrowserSettingsPolicy.DownloadDeleteMode.ASK)
+    }
+    var externalManager by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* state re-read in refresh() */ }
@@ -50,6 +55,8 @@ fun DownloadSettingsScreen(
             location = DownloadSettings.location(context)
             displayPath = try { DownloadSettings.displayPath(context) } catch (_: Exception) { "" }
             notificationsOn = DownloadSettings.notificationsEnabled(context)
+            deleteMode = DownloadSettings.deleteMode(context)
+            externalManager = DownloadSettings.externalManager(context)
             loaded = true
         }
     }
@@ -191,6 +198,99 @@ fun DownloadSettingsScreen(
                                 notificationPermissionLauncher.launch(
                                     android.Manifest.permission.POST_NOTIFICATIONS
                                 )
+                            }
+                        }
+                    )
+                }
+            }
+            DlCard(theme) {
+                Text(
+                    "Delete or remove downloads",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = theme.onSurface
+                )
+                Text(
+                    "What happens when you remove a finished download from the list.",
+                    fontSize = 12.sp, color = theme.onSurface.copy(alpha = 0.6f)
+                )
+                Spacer(Modifier.height(8.dp))
+                DlOption(
+                    title = "Delete from device",
+                    desc = "File is deleted from your device and removed from download history",
+                    icon = Icons.Default.Delete,
+                    selected = deleteMode ==
+                        BrowserSettingsPolicy.DownloadDeleteMode.DELETE_FILE,
+                    enabled = loaded,
+                    theme = theme,
+                    onSelect = {
+                        deleteMode = BrowserSettingsPolicy.DownloadDeleteMode.DELETE_FILE
+                        scope.launch {
+                            DownloadSettings.setDeleteMode(
+                                context,
+                                BrowserSettingsPolicy.DownloadDeleteMode.DELETE_FILE
+                            )
+                        }
+                    }
+                )
+                DlOption(
+                    title = "Remove from download history",
+                    desc = "File is removed from your download history, but is still saved on your device",
+                    icon = Icons.Default.History,
+                    selected = deleteMode ==
+                        BrowserSettingsPolicy.DownloadDeleteMode.HISTORY_ONLY,
+                    enabled = loaded,
+                    theme = theme,
+                    onSelect = {
+                        deleteMode = BrowserSettingsPolicy.DownloadDeleteMode.HISTORY_ONLY
+                        scope.launch {
+                            DownloadSettings.setDeleteMode(
+                                context,
+                                BrowserSettingsPolicy.DownloadDeleteMode.HISTORY_ONLY
+                            )
+                        }
+                    }
+                )
+                DlOption(
+                    title = "Ask when I delete files",
+                    desc = "Click asks each time you remove a download",
+                    icon = Icons.Default.Help,
+                    selected = deleteMode == BrowserSettingsPolicy.DownloadDeleteMode.ASK,
+                    enabled = loaded,
+                    theme = theme,
+                    onSelect = {
+                        deleteMode = BrowserSettingsPolicy.DownloadDeleteMode.ASK
+                        scope.launch {
+                            DownloadSettings.setDeleteMode(
+                                context,
+                                BrowserSettingsPolicy.DownloadDeleteMode.ASK
+                            )
+                        }
+                    }
+                )
+            }
+            DlCard(theme) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Manage downloads with another app",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = theme.onSurface
+                        )
+                        Text(
+                            "Opening a downloaded file uses Android's app chooser instead of Click's open-with list.",
+                            fontSize = 12.sp,
+                            color = theme.onSurface.copy(alpha = 0.6f)
+                        )
+                    }
+                    Switch(
+                        checked = externalManager,
+                        enabled = loaded,
+                        onCheckedChange = { enabled ->
+                            externalManager = enabled
+                            scope.launch {
+                                DownloadSettings.setExternalManager(context, enabled)
                             }
                         }
                     )

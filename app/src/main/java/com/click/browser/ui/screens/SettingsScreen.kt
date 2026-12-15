@@ -44,6 +44,9 @@ import com.click.browser.engine.NewsNotifications
 import com.click.browser.engine.ProtectionPolicy
 import com.click.browser.engine.SafetyCheck
 import com.click.browser.engine.ThemeController
+import com.click.browser.engine.dataStore
+import androidx.datastore.preferences.core.edit
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private const val PLAY_STORE_PACKAGE = "com.teampkai.clickbrowser"
@@ -774,6 +777,350 @@ fun SettingsScreen(
                 }
             })
 
+            // ================= ACCOUNT & SYNC =================
+            add(Row("Account & Sync") {
+                SectionHeader("Account & Sync", Icons.Default.AccountCircle, theme)
+            })
+            add(Row("Account & Sync") {
+                CardRow(theme) {
+                    var account by remember {
+                        mutableStateOf<com.click.browser.engine.ClickAccount?>(null)
+                    }
+                    var accountLoading by remember { mutableStateOf(true) }
+                    var accountError by remember { mutableStateOf<String?>(null) }
+                    val accountScope = rememberCoroutineScope()
+                    val signInLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.StartActivityForResult()
+                    ) { result ->
+                        accountScope.launch {
+                            accountLoading = true
+                            accountError = null
+                            try {
+                                val signed = com.click.browser.engine.ClickAccountManager
+                                    .handleSignInResult(context, result.data)
+                                if (signed == null) {
+                                    accountError = "Sign-in cancelled"
+                                } else {
+                                    account = signed
+                                }
+                            } catch (e: Exception) {
+                                accountError = "Sign-in failed: " +
+                                    (e.message ?: "unknown error").take(100)
+                            }
+                            accountLoading = false
+                        }
+                    }
+                    LaunchedEffect(Unit) {
+                        account = try {
+                            com.click.browser.engine.ClickAccountManager.cachedAccount(context)
+                        } catch (_: Exception) { null }
+                        accountLoading = false
+                    }
+                    Text(
+                        "Sign in with your Google account to personalize Click. " +
+                            "Sign-in happens on your device via Google — Click has no servers.",
+                        fontSize = 12.sp, color = theme.onSurface.copy(alpha = 0.65f)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    when {
+                        accountLoading -> Text(
+                            "Checking account…",
+                            fontSize = 13.sp,
+                            color = theme.onSurface.copy(alpha = 0.6f)
+                        )
+                        account != null -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    account!!.name ?: "Google user",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp,
+                                    color = theme.onSurface
+                                )
+                                Text(
+                                    account!!.email ?: "",
+                                    fontSize = 12.sp,
+                                    color = theme.onSurface.copy(alpha = 0.6f)
+                                )
+                            }
+                            OutlinedButton(onClick = {
+                                accountScope.launch {
+                                    try {
+                                        com.click.browser.engine.ClickAccountManager
+                                            .signOut(context)
+                                    } catch (_: Exception) { }
+                                    account = null
+                                }
+                            }) { Text("Sign out") }
+                        }
+                        else -> Button(
+                            onClick = {
+                                accountError = null
+                                signInLauncher.launch(
+                                    com.click.browser.engine.ClickAccountManager
+                                        .signInIntent(context)
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Sign in with Google") }
+                    }
+                    if (accountError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            accountError!!,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    HorizontalDivider(
+                        color = theme.onSurface.copy(alpha = 0.1f),
+                        modifier = Modifier.padding(vertical = 10.dp)
+                    )
+                    Text(
+                        "Sync",
+                        color = theme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        "Bookmarks, history and saved passwords stay on this device — " +
+                            "Click has no cloud sync yet, so there is nothing to pair or " +
+                            "upload. Your Google sign-in only personalizes this device.",
+                        fontSize = 12.sp, color = theme.onSurface.copy(alpha = 0.65f)
+                    )
+                }
+            })
+
+            // ================= NOTIFICATIONS =================
+            add(Row("Notifications") {
+                SectionHeader("Notifications", Icons.Default.Notifications, theme)
+            })
+            add(Row("Notifications") {
+                CardRow(theme) {
+                    var systemAllowed by remember {
+                        mutableStateOf(
+                            androidx.core.app.NotificationManagerCompat
+                                .from(context).areNotificationsEnabled()
+                        )
+                    }
+                    var downloadNotifs by remember { mutableStateOf(true) }
+                    val notifScope = rememberCoroutineScope()
+                    LaunchedEffect(Unit) {
+                        systemAllowed = androidx.core.app.NotificationManagerCompat
+                            .from(context).areNotificationsEnabled()
+                        downloadNotifs = com.click.browser.engine.DownloadSettings
+                            .notificationsEnabled(context)
+                    }
+                    Text(
+                        "System notifications",
+                        color = theme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        if (systemAllowed) {
+                            "Allowed — Click can post download, news and update alerts."
+                        } else {
+                            "Blocked by Android — download progress, news and update " +
+                                "alerts will not appear."
+                        },
+                        fontSize = 12.sp, color = theme.onSurface.copy(alpha = 0.65f)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                context.startActivity(
+                                    Intent(
+                                        android.provider.Settings
+                                            .ACTION_APP_NOTIFICATION_SETTINGS
+                                    ).putExtra(
+                                        android.provider.Settings.EXTRA_APP_PACKAGE,
+                                        context.packageName
+                                    )
+                                )
+                            } catch (_: Exception) {
+                                try {
+                                    context.startActivity(
+                                        Intent(android.provider.Settings.ACTION_SETTINGS)
+                                    )
+                                } catch (_: Exception) { }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Open Android notification settings") }
+                    HorizontalDivider(
+                        color = theme.onSurface.copy(alpha = 0.1f),
+                        modifier = Modifier.padding(vertical = 10.dp)
+                    )
+                    ToggleRow(
+                        "Download notifications",
+                        "Progress with Pause, Resume and Cancel, plus a finish alert",
+                        downloadNotifs,
+                        { on ->
+                            downloadNotifs = on
+                            notifScope.launch {
+                                com.click.browser.engine.DownloadSettings
+                                    .setNotificationsEnabled(context, on)
+                            }
+                        },
+                        theme
+                    )
+                    HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                    ToggleRow(
+                        "News notifications",
+                        "Background alerts for fresh stories in your topics (General → topics)",
+                        newsNotificationsEnabled, onToggleNewsNotifications, theme
+                    )
+                }
+            })
+
+            // ================= LINKS =================
+            add(Row("Links") {
+                SectionHeader("Links", Icons.Default.Link, theme)
+            })
+            add(Row("Links") {
+                CardRow(theme) {
+                    var linksMode by remember {
+                        mutableStateOf(
+                            com.click.browser.engine.BrowserSettingsPolicy.OpenLinksMode.ASK
+                        )
+                    }
+                    var linksLoaded by remember { mutableStateOf(false) }
+                    val linksScope = rememberCoroutineScope()
+                    LaunchedEffect(Unit) {
+                        try {
+                            val prefs = context.dataStore.data.first()
+                            linksMode = com.click.browser.engine.BrowserSettingsPolicy
+                                .normalizeOpenLinksMode(
+                                    prefs[com.click.browser.engine.AppSettings.OPEN_LINKS_MODE]
+                                )
+                        } catch (_: Exception) { }
+                        linksLoaded = true
+                    }
+                    Text(
+                        "Open links in apps",
+                        color = theme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        "When a page sends you to another app (for example a " +
+                            "\"continue in app\" sign-in step), what should Click do? " +
+                            "Ordinary web pages always stay in Click.",
+                        fontSize = 12.sp, color = theme.onSurface.copy(alpha = 0.65f)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    listOf(
+                        com.click.browser.engine.BrowserSettingsPolicy.OpenLinksMode.ASK to
+                            ("Ask first" to "Open at once when you tap; ask when a page redirects on its own"),
+                        com.click.browser.engine.BrowserSettingsPolicy.OpenLinksMode.OPEN to
+                            ("Open directly" to "Always hand the link to the other app"),
+                        com.click.browser.engine.BrowserSettingsPolicy.OpenLinksMode.NEVER to
+                            ("Never" to "Stay in Click; load the web fallback when the link has one")
+                    ).forEach { (mode, labels) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = linksLoaded) {
+                                    linksMode = mode
+                                    linksScope.launch {
+                                        try {
+                                            context.dataStore.edit { prefs ->
+                                                prefs[com.click.browser.engine.AppSettings.OPEN_LINKS_MODE] =
+                                                    com.click.browser.engine.BrowserSettingsPolicy
+                                                        .openLinksModeValue(mode)
+                                            }
+                                        } catch (_: Exception) { }
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = linksMode == mode,
+                                onClick = null,
+                                enabled = linksLoaded
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(labels.first, color = theme.onSurface, fontSize = 14.sp)
+                                Text(
+                                    labels.second,
+                                    color = theme.onSurface.copy(alpha = 0.6f),
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            })
+
+            // ================= UPDATES =================
+            add(Row("Updates") {
+                SectionHeader("Updates", Icons.Default.SystemUpdate, theme)
+            })
+            add(Row("Updates") {
+                CardRow(theme) {
+                    var autoCheck by remember { mutableStateOf(true) }
+                    var updateLoaded by remember { mutableStateOf(false) }
+                    val updateScope = rememberCoroutineScope()
+                    LaunchedEffect(Unit) {
+                        try {
+                            val prefs = context.dataStore.data.first()
+                            autoCheck = prefs[
+                                com.click.browser.engine.AppSettings.UPDATE_AUTO_CHECK
+                            ] != false
+                        } catch (_: Exception) { }
+                        updateLoaded = true
+                    }
+                    InfoLine(
+                        "App version",
+                        "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        theme
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    ToggleRow(
+                        "Check for updates automatically",
+                        "Once a day on app start, through Google Play. " +
+                            "You choose when to install.",
+                        autoCheck,
+                        { on ->
+                            autoCheck = on
+                            updateScope.launch {
+                                try {
+                                    context.dataStore.edit { prefs ->
+                                        prefs[com.click.browser.engine.AppSettings.UPDATE_AUTO_CHECK] = on
+                                    }
+                                } catch (_: Exception) { }
+                            }
+                        },
+                        theme
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            val activity = context as? android.app.Activity
+                            if (activity == null) {
+                                SafetyCheck.openPlayListing(context)
+                            } else {
+                                com.click.browser.engine.AppUpdateChecker
+                                    .manualCheck(activity) { message ->
+                                        android.widget.Toast.makeText(
+                                            context, message,
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                            }
+                        },
+                        enabled = updateLoaded,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Check for updates now") }
+                }
+            })
+
             // ================= ABOUT =================
             add(Row("About") {
                 SectionHeader("About", Icons.Default.Info, theme)
@@ -1047,6 +1394,104 @@ fun SettingsScreen(
                             theme,
                             onOpenExtensionsFromSettings
                         )
+                    }
+                }
+                item {
+                    SectionHeader("Browser", Icons.Default.Public, theme)
+                }
+                item {
+                    CardRow(theme) {
+                        ActionRow(
+                            "Account & Sync",
+                            "Google sign-in on this device; data stays on device",
+                            Icons.Default.AccountCircle,
+                            theme
+                        ) { page = "Account & Sync" }
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Notifications",
+                            "System permission, download and news alerts",
+                            Icons.Default.Notifications,
+                            theme
+                        ) { page = "Notifications" }
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Downloads",
+                            "Location, delete behaviour, external app",
+                            Icons.Default.Download,
+                            theme,
+                            onOpenDownloadSettings
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Language",
+                            "App language",
+                            Icons.Default.Language,
+                            theme,
+                            onOpenLanguage
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Translations",
+                            "On-device page translate",
+                            Icons.Default.Translate,
+                            theme,
+                            onOpenLanguage
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Private Browsing",
+                            "Lock private tabs, clear data on exit",
+                            Icons.Default.VisibilityOff,
+                            theme,
+                            onOpenPrivacySafety
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "HTTPS-Only Mode",
+                            "Upgrade or block plain-http pages",
+                            Icons.Default.Https,
+                            theme,
+                            onOpenProtection
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Enhanced Tracking Protection",
+                            "Trackers & ads blocking level",
+                            Icons.Default.Shield,
+                            theme,
+                            onOpenProtection
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Delete Browsing Data",
+                            "Cookies, cache and history",
+                            Icons.Default.Delete,
+                            theme,
+                            onOpenPrivacySafety
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Links",
+                            "Open links in other apps — ask, open or never",
+                            Icons.Default.Link,
+                            theme
+                        ) { page = "Links" }
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Extensions",
+                            "Installed add-ons, including uBlock Origin",
+                            Icons.Default.Extension,
+                            theme,
+                            onOpenExtensionsFromSettings
+                        )
+                        HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
+                        ActionRow(
+                            "Updates",
+                            "Version and Google Play update checks",
+                            Icons.Default.SystemUpdate,
+                            theme
+                        ) { page = "Updates" }
                     }
                 }
             } else {

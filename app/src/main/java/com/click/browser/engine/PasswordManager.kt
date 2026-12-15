@@ -111,6 +111,24 @@ object PasswordManager {
         }
     }
 
+    /**
+     * IronFox-style save-offer gate (Settings → Passwords): "Never save"
+     * mode and per-host exceptions suppress the offer entirely, on both
+     * the WebView and GeckoView login flows. Read failures fail closed
+     * for the offer only — saved logins are untouched.
+     */
+    suspend fun saveOfferAllowed(context: Context, host: String?): Boolean = try {
+        val prefs = context.dataStore.data.first()
+        BrowserSettingsPolicy.shouldOfferPasswordSave(
+            BrowserSettingsPolicy.normalizeSavePasswordMode(prefs[AppSettings.SAVE_PASSWORD_MODE]),
+            host,
+            prefs[AppSettings.SAVE_PASSWORD_EXCEPTIONS] ?: emptySet()
+        )
+    } catch (e: Exception) {
+        android.util.Log.w("PasswordManager", "saveOfferAllowed read failed", e)
+        false
+    }
+
     suspend fun getAll(context: Context): List<SavedPassword> {
         val loaded = loadAll(context)
         if (loaded != null) cache = loaded

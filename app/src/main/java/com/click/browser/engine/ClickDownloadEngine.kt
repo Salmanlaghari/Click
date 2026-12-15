@@ -138,12 +138,36 @@ object ClickDownloadEngine {
         ClickDownloadNotifications.cancelAll(appContext, recordId)
     }
 
-    /** Removes a terminal record (and any leftover partial) from the list. */
-    suspend fun dismiss(context: Context, mode: BrowserMode, recordId: String) {
+    /**
+     * Removes a terminal record from the list. With [deleteFile] the
+     * downloaded file itself is deleted too (Settings → Downloads →
+     * "Delete or remove downloads"); otherwise only the history entry
+     * goes and the file stays on the device.
+     */
+    suspend fun dismiss(
+        context: Context,
+        mode: BrowserMode,
+        recordId: String,
+        deleteFile: Boolean = false
+    ) {
         val appContext = context.applicationContext
         val store = ClickDownloadStore(appContext)
         val record = store.getFor(mode, recordId) ?: return
         if (record.isActive || record.state == ClickDownloadState.PAUSED) return
+        if (deleteFile) {
+            val location = record.finalLocation
+            if (!location.isNullOrBlank()) {
+                runCatching {
+                    if (location.startsWith("content://")) {
+                        appContext.contentResolver.delete(
+                            android.net.Uri.parse(location), null, null
+                        )
+                    } else {
+                        java.io.File(location).delete()
+                    }
+                }
+            }
+        }
         store.remove(mode, recordId)
         runCatching { partialFile(appContext, recordId).delete() }
         ClickDownloadNotifications.cancelAll(appContext, recordId)
