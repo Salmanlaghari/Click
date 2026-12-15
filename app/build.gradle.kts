@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -270,7 +271,7 @@ tasks.register("reportReleaseDexSize") {
         }
         var total = 0L
         val lines = mutableListOf<String>()
-        java.util.zip.ZipFile(apk).use { zip ->
+        ZipFile(apk).use { zip ->
             zip.entries().asSequence()
                 .filter { it.name.matches(Regex("classes\\d*\\.dex")) }
                 .sortedBy { it.name }
