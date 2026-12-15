@@ -915,7 +915,7 @@ fun SettingsScreen(
                                 .from(context).areNotificationsEnabled()
                         )
                     }
-                    var downloadNotifs by remember { mutableStateOf<Boolean>(true) }
+                    var downloadNotifs: Boolean by remember { mutableStateOf(true) }
                     var downloadNotifsLoaded by remember { mutableStateOf(false) }
                     var downloadNotifsError by remember { mutableStateOf<String?>(null) }
                     val notifScope = rememberCoroutineScope()
@@ -928,7 +928,7 @@ fun SettingsScreen(
                             if (loadedNotifs == null) {
                                 downloadNotifsError = "Failed to load download notification setting: unknown error"
                             } else {
-                                downloadNotifs = loadedNotifs
+                                downloadNotifs = loadedNotifs ?: true
                                 downloadNotifsLoaded = true
                             }
                         } catch (e: Exception) {
