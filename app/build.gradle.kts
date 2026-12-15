@@ -265,18 +265,29 @@ tasks.register("reportReleaseDexSize") {
     doLast {
         // This build uses AGP's default release APK output (no custom APK
         // naming / applicationIdSuffix on release). Search the output dir
-        // instead of hardcoding the file name, and fail loudly if no APK is
-        // there — a silently skipped DEX report would hide exactly the
-        // regression this task exists to catch.
+        // instead of hardcoding the file name. This is a diagnostic
+        // finalizer: it must never fail a successful assembleRelease or
+        // mask an assembleRelease failure, so problems are loud warnings,
+        // not exceptions.
         val apkDir = layout.buildDirectory
             .dir("outputs/apk/release").get().asFile
-        val apk = apkDir.listFiles { f -> f.extension == "apk" }
-            ?.singleOrNull()
-            ?: throw GradleException(
-                "reportReleaseDexSize: expected exactly one release APK in " +
-                    "${apkDir.path}, found: " +
-                    (apkDir.list()?.joinToString() ?: "<dir missing>")
+        val apks = apkDir.listFiles { f -> f.extension == "apk" }
+            ?.sortedBy { it.name } ?: emptyList()
+        if (apks.isEmpty()) {
+            println(
+                "WARNING reportReleaseDexSize: no release APK in " +
+                    "${apkDir.path} — DEX size NOT reported."
             )
+            return@doLast
+        }
+        if (apks.size > 1) {
+            println(
+                "WARNING reportReleaseDexSize: ${apks.size} APKs in " +
+                    "${apkDir.path} (${apks.joinToString { it.name }}); " +
+                    "reporting the first."
+            )
+        }
+        val apk = apks.first()
         var total = 0L
         val lines = mutableListOf<String>()
         ZipFile(apk).use { zip ->
