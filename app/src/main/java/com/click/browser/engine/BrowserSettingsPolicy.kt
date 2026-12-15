@@ -262,7 +262,45 @@ object BrowserSettingsPolicy {
         if (inside.any { !(it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.') }) return null
         return try {
             val addr = InetAddress.getByName(inside)
-            if (addr is Inet6Address) addr.hostAddress?.lowercase() else null
+            if (addr !is Inet6Address) return null
+            val bytes = addr.address
+            if (bytes.size != 16) return null
+            val groups = List(8) { i ->
+                ((bytes[2 * i].toInt() and 0xFF) shl 8) or (bytes[2 * i + 1].toInt() and 0xFF)
+            }
+            // RFC 5952: longest run of >= 2 zero groups -> "::", first longest wins.
+            var bestStart = -1
+            var bestLen = 0
+            var curStart = -1
+            var curLen = 0
+            for (i in groups.indices) {
+                if (groups[i] == 0) {
+                    if (curLen == 0) curStart = i
+                    curLen++
+                    if (curLen > bestLen) {
+                        bestLen = curLen
+                        bestStart = curStart
+                    }
+                } else {
+                    curStart = -1
+                    curLen = 0
+                }
+            }
+            if (bestLen < 2) bestStart = -1
+            val sb = StringBuilder()
+            var i = 0
+            while (i < 8) {
+                if (i == bestStart) {
+                    if (sb.isEmpty() || !sb.endsWith(':')) sb.append(':')
+                    sb.append(':')
+                    i += bestLen
+                } else {
+                    if (sb.isNotEmpty() && !sb.endsWith(':')) sb.append(':')
+                    sb.append(groups[i].toString(16))
+                    i++
+                }
+            }
+            if (sb.isEmpty()) "::" else sb.toString()
         } catch (e: Exception) {
             null
         }

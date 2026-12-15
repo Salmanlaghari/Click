@@ -395,7 +395,6 @@ class BrowserSettingsPolicyTest {
 
         // ASK launches only with a user gesture, otherwise asks first.
         assertEquals(LinkLaunch.LAUNCH_NOW, BrowserSettingsPolicy.linkLaunch(OpenLinksMode.ASK, hasUserGesture = true))
-        assertEquals(LinkLaunch.LAUNCH_NOW, BrowserSettingsPolicy.linkLaunch(OpenLinksMode.ASK, hasUserGesture = false))
 
         assertEquals(LinkLaunch.ASK_FIRST, BrowserSettingsPolicy.linkLaunch(OpenLinksMode.ASK, hasUserGesture = false))
     }
@@ -421,7 +420,8 @@ class BrowserSettingsPolicyTest {
     @Test
     fun downloadDeleteMode_valuesRoundTrip() {
         assertEquals("ask", BrowserSettingsPolicy.downloadDeleteModeValue(DownloadDeleteMode.ASK))
-        assertEquals("never", BrowserSettingsPolicy.downloadDeleteModeValue(DownloadDeleteMode.NEVER))
+        assertEquals("file", BrowserSettingsPolicy.downloadDeleteModeValue(DownloadDeleteMode.DELETE_FILE))
+        assertEquals("history", BrowserSettingsPolicy.downloadDeleteModeValue(DownloadDeleteMode.HISTORY_ONLY))
         for (mode in DownloadDeleteMode.values()) {
             assertEquals(
                 mode,

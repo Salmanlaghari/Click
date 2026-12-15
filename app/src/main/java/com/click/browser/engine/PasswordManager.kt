@@ -116,10 +116,10 @@ object PasswordManager {
 
     /**
      * Whether autofill of logins, addresses and cards in Click is allowed
-     * by the user's "Autofill in Click" toggle. Read failures fail open
-     * (cached value if known, else true), consistent with the autocomplete
-     * delegate's previous behaviour, so a transient read failure does not
-     * silently disable autofill.
+     * by the user's "Autofill in Click" toggle. Read failures fail closed
+     * (cached value if known, else false): logins, addresses and cards all
+     * fail closed on unknown, so a transient read failure on a cold cache
+     * does not autofill credentials the user may have disabled.
      */
     suspend fun autofillEnabled(context: Context): Boolean {
         return try {
@@ -128,7 +128,7 @@ object PasswordManager {
             enabled
         } catch (e: Exception) {
             android.util.Log.w("PasswordManager", "autofillEnabled read failed", e)
-            cachedAutofill ?: true
+            cachedAutofill ?: false
         }
     }
 

@@ -239,7 +239,7 @@ fun DownloadsScreen(
                     if (!dismissed) {
                         android.widget.Toast.makeText(
                             context,
-                            "Couldn't delete the file — it is still in your downloads.",
+                            "Couldn't remove this download — it is still in your downloads.",
                             android.widget.Toast.LENGTH_LONG
                         ).show()
                     }
@@ -702,7 +702,7 @@ fun DownloadsScreen(
                             if (!dismissed) {
                                 android.widget.Toast.makeText(
                                     context,
-                                    "Couldn't delete the file — it is still in your downloads.",
+                                    "Couldn't remove this download — it is still in your downloads.",
                                     android.widget.Toast.LENGTH_LONG
                                 ).show()
                             }

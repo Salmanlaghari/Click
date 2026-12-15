@@ -56,6 +56,13 @@ object DownloadSettings {
         Log.w(TAG, "notifications read failed", e); true
     }
 
+    /** Like [notificationsEnabled] but returns null on read failure instead of swallowing it. */
+    suspend fun notificationsEnabledOrNull(context: Context): Boolean? = try {
+        context.dataStore.data.map { it[AppSettings.DOWNLOAD_NOTIFICATIONS_ENABLED] }.first() ?: true
+    } catch (e: Exception) {
+        Log.w(TAG, "notifications read failed", e); null
+    }
+
     suspend fun setNotificationsEnabled(context: Context, enabled: Boolean): Boolean {
         return try {
             context.dataStore.edit { it[AppSettings.DOWNLOAD_NOTIFICATIONS_ENABLED] = enabled }

@@ -923,9 +923,14 @@ fun SettingsScreen(
                         systemAllowed = androidx.core.app.NotificationManagerCompat
                             .from(context).areNotificationsEnabled()
                         try {
-                            downloadNotifs = com.click.browser.engine.DownloadSettings
-                                .notificationsEnabled(context)
-                            downloadNotifsLoaded = true
+                            val loadedNotifs = com.click.browser.engine.DownloadSettings
+                                .notificationsEnabledOrNull(context)
+                            if (loadedNotifs == null) {
+                                downloadNotifsError = "Failed to load download notification setting: unknown error"
+                            } else {
+                                downloadNotifs = loadedNotifs
+                                downloadNotifsLoaded = true
+                            }
                         } catch (e: Exception) {
                             downloadNotifsError = "Failed to load download notification setting: " +
                                 (e.message ?: "unknown error").take(100)
