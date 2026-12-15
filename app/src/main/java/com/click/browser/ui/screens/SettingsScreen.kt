@@ -915,7 +915,7 @@ fun SettingsScreen(
                                 .from(context).areNotificationsEnabled()
                         )
                     }
-                    var downloadNotifs by remember { mutableStateOf(true) }
+                    var downloadNotifs by remember { mutableStateOf<Boolean>(true) }
                     var downloadNotifsLoaded by remember { mutableStateOf(false) }
                     var downloadNotifsError by remember { mutableStateOf<String?>(null) }
                     val notifScope = rememberCoroutineScope()
