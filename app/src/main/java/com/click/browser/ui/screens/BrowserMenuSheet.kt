@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,6 +92,23 @@ fun BrowserMenuSheet(
     onVpn: () -> Unit = {},
     onSettings: () -> Unit,
     onCustomizeMenu: () -> Unit,
+    // IronFox-style top action row + quit (Prince, 15 Dec 2026). Defaults
+    // keep older call sites compiling; MainActivity passes the real state.
+    canGoBack: Boolean = false,
+    canGoForward: Boolean = false,
+    onBack: () -> Unit = {},
+    onForward: () -> Unit = {},
+    /**
+     * Working (enabled, not policy-blocked) extension count.
+     * null = unknown/not loaded or failed, 0 = loaded none working.
+     */
+    extensionsWorkingCount: Int? = null,
+    /**
+     * Whether extensions are applicable to the current tab: false in
+     * private/WebView tabs where Gecko add-ons cannot run.
+     */
+    extensionsApplicable: Boolean = true,
+    onQuit: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
@@ -101,6 +122,26 @@ fun BrowserMenuSheet(
                 .fillMaxWidth()
             .padding(bottom = 24.dp)
         ) {
+            item(key = "actions") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    MenuAction(theme, Icons.AutoMirrored.Filled.ArrowBack, "Back", canGoBack, onBack)
+                    MenuAction(theme, Icons.AutoMirrored.Filled.ArrowForward, "Forward", canGoForward, onForward)
+                    MenuAction(theme, Icons.Default.Share, "Share", hasCurrentPage, onShare)
+                    MenuAction(
+                        theme,
+                        if (isPageLoading) Icons.Default.Close else Icons.Default.Refresh,
+                        if (isPageLoading) "Stop" else "Refresh",
+                        isPageLoading || canReload,
+                        if (isPageLoading) onStopLoading else onReload
+                    )
+                }
+                MenuDivider(theme)
+            }
             item(key = "home") {
                 MenuRow(
                     theme = theme,
@@ -202,7 +243,7 @@ fun BrowserMenuSheet(
                             MenuDivider(theme)
                             MenuRow(
                                 theme = theme, icon = Icons.Default.Share,
-                                label = "Share…", onClick = onShare
+                                label = "Share…", enabled = hasCurrentPage, onClick = onShare
                             )
                         }
                         MenuCustomization.MenuItemId.OPEN_IN_APP -> MenuRow(
@@ -215,7 +256,29 @@ fun BrowserMenuSheet(
                         )
                         MenuCustomization.MenuItemId.EXTENSIONS -> MenuRow(
                             theme = theme, icon = Icons.Default.Extension,
-                            label = "Extensions", onClick = onExtensions
+                            label = "Extensions",
+                            trailing = if (!extensionsApplicable) {
+                                {
+                                    Text(
+                                        "Gecko tabs only",
+                                        fontSize = 13.sp,
+                                        color = theme.onSurface.copy(alpha = 0.6f)
+                                    )
+                                }
+                            } else if (extensionsWorkingCount != null) {
+                                val count = extensionsWorkingCount
+                                {
+                                    Text(
+                                        "$count working",
+                                        fontSize = 13.sp,
+                                        color = theme.onSurface.copy(alpha = 0.6f),
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "$count extensions working"
+                                        }
+                                    )
+                                }
+                            } else null,
+                            onClick = onExtensions
                         )
                         MenuCustomization.MenuItemId.FIND_IN_PAGE -> MenuRow(
                             theme = theme, icon = Icons.Default.Search,
@@ -265,7 +328,45 @@ fun BrowserMenuSheet(
                     onClick = onCustomizeMenu
                 )
             }
+            item(key = "quit") {
+                MenuRow(
+                    theme = theme,
+                    icon = Icons.Default.ExitToApp,
+                    label = "Quit Click",
+                    onClick = onQuit
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun MenuAction(
+    theme: ModeTheme,
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 8.dp)
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = theme.onSurface.copy(alpha = if (enabled) 0.85f else 0.3f),
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            label,
+            fontSize = 12.sp,
+            color = theme.onSurface.copy(alpha = if (enabled) 0.85f else 0.35f)
+        )
     }
 }
 

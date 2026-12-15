@@ -1,11 +1,13 @@
 package com.click.browser.engine
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Constraints
 import androidx.work.Data
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.click.browser.data.BrowserRepository
 import com.click.browser.data.ClickDownloadStore
 import java.io.File
 import java.util.UUID
@@ -26,6 +28,8 @@ object ClickDownloadEngine {
     const val EXTRA_MODE = "click_download_mode"
     const val WORK_TAG = "click-download"
     const val PARTIAL_DIRECTORY = "click_downloads"
+
+    private const val TAG = "ClickDownloadEngine"
 
     fun partialFile(context: Context, recordId: String): File {
         val dir = File(context.filesDir, PARTIAL_DIRECTORY).apply { mkdirs() }
@@ -138,15 +142,89 @@ object ClickDownloadEngine {
         ClickDownloadNotifications.cancelAll(appContext, recordId)
     }
 
-    /** Removes a terminal record (and any leftover partial) from the list. */
-    suspend fun dismiss(context: Context, mode: BrowserMode, recordId: String) {
+    /**
+     * Removes a terminal record from the list. With [deleteFile] the
+     * downloaded file itself is deleted too (Settings → Downloads →
+     * "Delete or remove downloads"); otherwise only the history entry
+     * goes and the file stays on the device.
+     *
+     * Returns true only if the store record was removed. Returns false
+     * (and leaves the store record and the saved item in place, so the
+     * caller can retry) when: the record is missing or still active/paused,
+     * deleting the file fails, or removing the store record fails.
+     *
+     * File deletion is checked, not assumed: for a `content://`
+     * [ClickDownloadRecord.finalLocation] the delete is a success only if
+     * the [android.content.ContentResolver] reports rows deleted (> 0);
+     * 0 rows or an exception is a failure. For a file path the delete is a
+     * success if the file does not exist or [File.delete] returns true.
+     * On failure this logs and returns false without removing any history,
+     * so no orphan file is hidden by a removed record.
+     *
+     * In both modes (delete file and history-only), after successful file
+     * handling the saved [com.click.browser.data.DownloadItem] added by the
+     * worker via `addDownloadItemFor(mode, ...)` (transferId = record.id)
+     * is removed via [BrowserRepository.removeDownloadItemFor] before/along
+     * removing the store record, so the download does not resurface under
+     * Saved files. If that saved-item removal throws, it is logged and
+     * dismissal continues: the store record is still removed and true is
+     * returned only if the store record was actually removed.
+     */
+    suspend fun dismiss(
+        context: Context,
+        mode: BrowserMode,
+        recordId: String,
+        deleteFile: Boolean = false
+    ): Boolean {
         val appContext = context.applicationContext
         val store = ClickDownloadStore(appContext)
-        val record = store.getFor(mode, recordId) ?: return
-        if (record.isActive || record.state == ClickDownloadState.PAUSED) return
-        store.remove(mode, recordId)
+        val record = store.getFor(mode, recordId) ?: return false
+        if (record.isActive || record.state == ClickDownloadState.PAUSED) return false
+        if (deleteFile) {
+            val location = record.finalLocation
+            if (!location.isNullOrBlank()) {
+                val deleted = try {
+                    if (location.startsWith("content://")) {
+                        val rows = appContext.contentResolver.delete(
+                            android.net.Uri.parse(location), null, null
+                        )
+                        rows > 0
+                    } else {
+                        val file = File(location)
+                        !file.exists() || file.delete()
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "dismiss: failed to delete file for record $recordId", e)
+                    return false
+                }
+                if (!deleted) {
+                    Log.w(
+                        TAG,
+                        "dismiss: failed to delete file for record $recordId; keeping record"
+                    )
+                    return false
+                }
+            }
+        }
+        try {
+            BrowserRepository(appContext).removeDownloadItemFor(mode, recordId)
+        } catch (e: Exception) {
+            Log.w(TAG, "dismiss: failed to remove saved download item for record $recordId", e)
+        }
+        val removed = try {
+            store.remove(mode, recordId)
+            store.getFor(mode, recordId) == null
+        } catch (e: Exception) {
+            Log.w(TAG, "dismiss: failed to remove store record $recordId", e)
+            false
+        }
+        if (!removed) {
+            Log.w(TAG, "dismiss: store record $recordId was not removed; keeping it for retry")
+            return false
+        }
         runCatching { partialFile(appContext, recordId).delete() }
         ClickDownloadNotifications.cancelAll(appContext, recordId)
+        return true
     }
 
     /**

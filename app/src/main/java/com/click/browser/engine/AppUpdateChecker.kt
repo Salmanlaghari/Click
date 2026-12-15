@@ -74,6 +74,8 @@ object AppUpdateChecker {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val prefs = appContext.dataStore.data.first()
+                // Settings → Updates master switch (default ON).
+                if (prefs[AppSettings.UPDATE_AUTO_CHECK] == false) return@launch
                 val lastCheck = prefs[AppSettings.UPDATE_LAST_CHECK_MS] ?: 0L
                 if (!shouldRunAutomaticCheck(lastCheck, System.currentTimeMillis())) return@launch
                 appContext.dataStore.edit { it[AppSettings.UPDATE_LAST_CHECK_MS] = System.currentTimeMillis() }

@@ -603,6 +603,14 @@ class BrowserRepository(private val context: Context) {
         }
     }
 
+    suspend fun removeDownloadItemFor(mode: BrowserMode, transferId: String) {
+        context.profileDataStoreFor(mode).edit { preferences ->
+            val filtered = parseDownloadItems(preferences[DOWNLOADS_KEY])
+                .filterNot { it.transferId == transferId }
+            preferences[DOWNLOADS_KEY] = encodeDownloadItems(filtered)
+        }
+    }
+
     suspend fun addDownloadItem(item: DownloadItem) {
         context.profileDataStore.edit { preferences ->
             val jsonStr = preferences[DOWNLOADS_KEY] ?: "[]"

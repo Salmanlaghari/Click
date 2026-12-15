@@ -2285,6 +2285,17 @@ class MainActivity : FragmentActivity() {
             var blockThirdPartyCookies by remember { mutableStateOf(false) }
             var safeBrowsingEnabled by remember { mutableStateOf(true) }
             var clearOnExitEnabled by remember { mutableStateOf(false) }
+            // Settings → Links: open links in other apps (ask/open/never).
+            var openLinksMode by remember {
+                mutableStateOf(com.click.browser.engine.BrowserSettingsPolicy.OpenLinksMode.ASK)
+            }
+            // Live: changing Settings → Links applies without a restart.
+            LaunchedEffect(Unit) {
+                dataStore.data.collect { prefs ->
+                    openLinksMode = com.click.browser.engine.BrowserSettingsPolicy
+                        .normalizeOpenLinksMode(prefs[AppSettings.OPEN_LINKS_MODE])
+                }
+            }
             // Advanced Safety (1.9.3): Secure DNS choice (applied to the
             // Gecko engine through SecureDnsRuntime) and the persisted
             // privacy totals shown on the Advanced Security screen.
@@ -2593,6 +2604,7 @@ class MainActivity : FragmentActivity() {
             var showSiteInfoPanel by remember { mutableStateOf(false) }
             var installedAddonPanelItems by remember { mutableStateOf<List<InstalledAddonPanelItem>>(emptyList()) }
             var installedAddonPanelLoading by remember { mutableStateOf(false) }
+            var installedAddonPanelLoaded by remember { mutableStateOf(false) }
             var installedAddonPanelError by remember { mutableStateOf<String?>(null) }
             var installedAddonPanelWarning by remember { mutableStateOf<String?>(null) }
             var installedAddonPanelPreinstalledRetries by remember { mutableStateOf(0) }
@@ -2693,6 +2705,7 @@ class MainActivity : FragmentActivity() {
                                         runOnUiThread {
                                             if (requestId == installedAddonPanelRequestId) {
                                                 installedAddonPanelItems = items
+                                                installedAddonPanelLoaded = true
                                                 installedAddonPanelLoading = false
                                                 installedAddonPanelError = null
                                                 installedAddonPanelWarning =
@@ -3005,7 +3018,27 @@ class MainActivity : FragmentActivity() {
                         ).toString()
                     }.getOrDefault(pkg)
                 } ?: "another app"
-                return when (ExternalSchemePolicy.launchDecision(hasUserGesture)) {
+                // Settings → Links mode overrides the gesture default:
+                // NEVER blocks the handoff (web fallback still loads),
+                // OPEN launches at once, ASK keeps the gesture rule.
+                val linkLaunch = com.click.browser.engine.BrowserSettingsPolicy
+                    .linkLaunch(openLinksMode, hasUserGesture)
+                if (linkLaunch ==
+                    com.click.browser.engine.BrowserSettingsPolicy.LinkLaunch.BLOCK
+                ) {
+                    return ExternalSchemePolicy.fallbackUrlOf(rawUrl)
+                        ?.let { ExternalHandoffResult.LoadFallback(it) }
+                        ?: ExternalHandoffResult.NotHandled
+                }
+                return when (
+                    if (linkLaunch ==
+                        com.click.browser.engine.BrowserSettingsPolicy.LinkLaunch.LAUNCH_NOW
+                    ) {
+                        ExternalLaunchDecision.LAUNCH_NOW
+                    } else {
+                        ExternalLaunchDecision.ASK_FIRST
+                    }
+                ) {
                     ExternalLaunchDecision.LAUNCH_NOW -> {
                         val launched = runCatching { startActivity(intent) }.isSuccess
                         if (launched) {
@@ -4064,6 +4097,7 @@ class MainActivity : FragmentActivity() {
                     blockThirdPartyCookies = prefs[AppSettings.BLOCK_THIRD_PARTY_COOKIES] == true
                     safeBrowsingEnabled = prefs[AppSettings.SAFE_BROWSING_ENABLED] != false
                     clearOnExitEnabled = prefs[AppSettings.CLEAR_ON_EXIT] == true
+                    // openLinksMode not seeded here: live collect is authoritative.
                     liveProtectionLevel = protectionLevel
                     liveBlockThirdPartyCookies = blockThirdPartyCookies
                     liveSafeBrowsingEnabled = safeBrowsingEnabled
@@ -6865,7 +6899,13 @@ class MainActivity : FragmentActivity() {
                                                                             currentTab.id == promptTabId &&
                                                                             tabs.indexOf(offerTab) == activeTabIndex &&
                                                                             liveSession?.session === promptSession
-                                                                        val canOffer = com.click.browser.engine.shouldOfferGeckoLoginSave(
+                                                                        val offerAllowed = try {
+                                                                            com.click.browser.engine.PasswordManager.saveOfferAllowed(
+                                                                                this@MainActivity, candidate.host
+                                                                            )
+                                                                        } catch (_: Exception) { false }
+                                                                        val canOffer = offerAllowed &&
+                                                                            com.click.browser.engine.shouldOfferGeckoLoginSave(
                                                                             managerEnabled, activeRegularTab, candidate
                                                                         ) && !showPasswordSaveDialog &&
                                                                             pendingPasswordSave == null &&
@@ -7379,7 +7419,7 @@ class MainActivity : FragmentActivity() {
                                                                     )
                                                                     scope.launch {
                                                                         val managerEnabled = try {
-                                                                            com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity)
+                                                                            com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity) && com.click.browser.engine.PasswordManager.autofillEnabled(this@MainActivity)
                                                                         } catch (_: Exception) { false }
                                                                         if (!managerEnabled) return@launch
                                                                         val hasCredential = com.click.browser.engine.PasswordManager.hasForOrigin(
@@ -7435,7 +7475,7 @@ class MainActivity : FragmentActivity() {
                                                                                         return@launch
                                                                                     }
                                                                                     val retryManagerEnabled = try {
-                                                                                        com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity)
+                                                                                        com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity) && com.click.browser.engine.PasswordManager.autofillEnabled(this@MainActivity)
                                                                                     } catch (_: Exception) { false }
                                                                                     val retryHasCredential = if (retryManagerEnabled) {
                                                                                         try {
@@ -7482,7 +7522,7 @@ class MainActivity : FragmentActivity() {
                                                                         ) {
                                                                             scope.launch {
                                                                                 val enabledAfterAuth = try {
-                                                                                    com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity)
+                                                                                    com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity) && com.click.browser.engine.PasswordManager.autofillEnabled(this@MainActivity)
                                                                                 } catch (_: Exception) { false }
                                                                                 if (!enabledAfterAuth) return@launch
                                                                                 if (finishedTab.webView !== wv) return@launch
@@ -7558,7 +7598,7 @@ class MainActivity : FragmentActivity() {
                                                                                 wv.postDelayed({
                                                                                     scope.launch {
                                                                                         val enabledLater = try {
-                                                                                            com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity)
+                                                                                            com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity) && com.click.browser.engine.PasswordManager.autofillEnabled(this@MainActivity)
                                                                                         } catch (_: Exception) { false }
                                                                                         if (enabledLater) {
                                                                                             wv.post { fillIfStillEligible(enabledLater) }
@@ -8013,6 +8053,12 @@ class MainActivity : FragmentActivity() {
                                                                             com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity)
                                                                         } catch (_: Exception) { false }
                                                                         if (!managerEnabled) return@launch
+                                                                        val offerAllowed = try {
+                                                                            com.click.browser.engine.PasswordManager.saveOfferAllowed(
+                                                                                this@MainActivity, credentialHost
+                                                                            )
+                                                                        } catch (_: Exception) { false }
+                                                                        if (!offerAllowed) return@launch
                                                                         val currentOfferTab = tabs.firstOrNull { it.id == offerTab.id }
                                                                             ?: return@launch
                                                                         if (currentOfferTab.isIncognito ||
@@ -11860,6 +11906,16 @@ class MainActivity : FragmentActivity() {
                             // Recent tabs, Share,
                             // Find in page, Translate, Wide layout, Reload/Stop, Settings.
                             if (showBrowserMenu) {
+                                // Real working-extension count for the
+                                // menu row (IronFox shows it too): load
+                                // once if we have never listed add-ons.
+                                LaunchedEffect(Unit) {
+                                    if (!installedAddonPanelLoaded &&
+                                        !installedAddonPanelLoading
+                                    ) {
+                                        loadInstalledAddonPanelItems()
+                                    }
+                                }
                                 val menuPageHost = try {
                                     android.net.Uri.parse(currentTab.url).host?.lowercase().orEmpty()
                                 } catch (_: Exception) { "" }
@@ -12011,6 +12067,26 @@ class MainActivity : FragmentActivity() {
                                     onVpn = { showBrowserMenu = false; showVpn = true },
                                     visibleItems = MenuCustomization.effectiveVisibleItems(menuOrder, menuHidden),
                                     onCustomizeMenu = { showBrowserMenu = false; showMenuCustomize = true },
+                                    canGoBack = currentTab.canGoBack,
+                                    canGoForward = currentTab.canGoForward,
+                                    onBack = {
+                                        showBrowserMenu = false
+                                        currentTab.browserSession.goBackIfPossible()
+                                    },
+                                    onForward = {
+                                        showBrowserMenu = false
+                                        currentTab.browserSession.goForwardIfPossible()
+                                    },
+                                    extensionsWorkingCount = if (installedAddonPanelLoaded) installedAddonPanelItems.count { it.isWorking } else null,
+                                    extensionsApplicable = !currentTab.isIncognito && currentTab.engine == BrowserTabEngine.GECKOVIEW,
+                                    onQuit = {
+                                        showBrowserMenu = false
+                                        // Flush session before exit: the debounced saver may not have run yet. finishAffinity: onDestroy sees isFinishing, so "Clear data on exit" is honoured on Quit too.
+                                        scope.launch {
+                                            if (!liveFlags.clearOnExit && !clearOnExitCached) runCatching { SessionRestore.saveSession(this@MainActivity, V9Engine.bootMode, liveRestoreTabs, liveRestoreActiveIndex) }
+                                            finishAffinity()
+                                        }
+                                    },
                                     onDismiss = { showBrowserMenu = false }
                                 )
                             }

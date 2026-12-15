@@ -56,11 +56,63 @@ object DownloadSettings {
         Log.w(TAG, "notifications read failed", e); true
     }
 
-    suspend fun setNotificationsEnabled(context: Context, enabled: Boolean) {
-        try {
+    /** Like [notificationsEnabled] but returns null on read failure instead of swallowing it. */
+    suspend fun notificationsEnabledOrNull(context: Context): Boolean? = try {
+        context.dataStore.data.map { it[AppSettings.DOWNLOAD_NOTIFICATIONS_ENABLED] }.first() ?: true
+    } catch (e: Exception) {
+        Log.w(TAG, "notifications read failed", e); null
+    }
+
+    suspend fun setNotificationsEnabled(context: Context, enabled: Boolean): Boolean {
+        return try {
             context.dataStore.edit { it[AppSettings.DOWNLOAD_NOTIFICATIONS_ENABLED] = enabled }
+            true
         } catch (e: Exception) {
             Log.w(TAG, "notifications write failed", e)
+            false
+        }
+    }
+
+    /** Removing a finished download: ask / delete file / history only. Default ASK. */
+    suspend fun deleteMode(context: Context): BrowserSettingsPolicy.DownloadDeleteMode = try {
+        BrowserSettingsPolicy.normalizeDownloadDeleteMode(
+            context.dataStore.data.map { it[AppSettings.DOWNLOAD_DELETE_MODE] }.first()
+        )
+    } catch (e: Exception) {
+        Log.w(TAG, "delete mode read failed", e)
+        BrowserSettingsPolicy.DownloadDeleteMode.ASK
+    }
+
+    suspend fun setDeleteMode(
+        context: Context,
+        mode: BrowserSettingsPolicy.DownloadDeleteMode
+    ): Boolean {
+        return try {
+            context.dataStore.edit {
+                it[AppSettings.DOWNLOAD_DELETE_MODE] =
+                    BrowserSettingsPolicy.downloadDeleteModeValue(mode)
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "delete mode write failed", e)
+            false
+        }
+    }
+
+    /** Open downloads with another app (system chooser). Default OFF. */
+    suspend fun externalManager(context: Context): Boolean = try {
+        context.dataStore.data.map { it[AppSettings.DOWNLOAD_EXTERNAL_MANAGER] }.first() ?: false
+    } catch (e: Exception) {
+        Log.w(TAG, "external manager read failed", e); false
+    }
+
+    suspend fun setExternalManager(context: Context, enabled: Boolean): Boolean {
+        return try {
+            context.dataStore.edit { it[AppSettings.DOWNLOAD_EXTERNAL_MANAGER] = enabled }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "external manager write failed", e)
+            false
         }
     }
 

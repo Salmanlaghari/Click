@@ -5,7 +5,6 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.mozilla.geckoview.Autocomplete
 import org.mozilla.geckoview.GeckoResult
@@ -17,7 +16,8 @@ import org.mozilla.geckoview.GeckoResult
  * PromptDelegate, so [onLoginSave] deliberately does not write a second
  * copy — confirmed saves are already persisted before the prompt resolves.
  *
- * Fetch (autofill) is served from [PasswordManager]:
+ * Fetch (autofill) is served from [PasswordManager] and is gated by BOTH
+ * the password-manager enabled flag AND the "Autofill in Click" toggle:
  * - [onLoginFetch] with a domain returns ONLY records whose stored host is
  *   exactly that domain (see [savedPasswordsForExactHost]). The earlier
  *   all-empty implementation existed so an origin-only record could never
@@ -30,9 +30,13 @@ import org.mozilla.geckoview.GeckoResult
  *
  * Threading: GeckoView invokes StorageDelegate methods on the UI thread, so
  * this delegate never blocks. It answers synchronously from
- * [PasswordManager]'s in-memory cache when the vault is already loaded, and
- * otherwise completes the returned [GeckoResult] asynchronously once the
- * IO read lands.
+ * [PasswordManager]'s in-memory cache when the vault is already loaded
+ * (the cache path is likewise gated by both flags — see
+ * [PasswordManager.cachedLoginsForHost]), and otherwise completes the
+ * returned [GeckoResult] asynchronously once the IO read lands.
+ *
+ * Address and card fetches are gated by the "Autofill in Click" toggle
+ * alone (via [autofillEnabled]).
  */
 internal class ClickAutocompleteStorageDelegate(context: Context) : Autocomplete.StorageDelegate {
 
@@ -49,7 +53,9 @@ internal class ClickAutocompleteStorageDelegate(context: Context) : Autocomplete
         val result = GeckoResult<Array<Autocomplete.LoginEntry>>()
         ioScope.launch {
             val entries = try {
-                if (PasswordManager.isEnabled(appContext)) {
+                if (PasswordManager.isEnabled(appContext) &&
+                    PasswordManager.autofillEnabled(appContext)
+                ) {
                     PasswordManager.getAllForHost(appContext, domain)
                 } else {
                     emptyList()
@@ -178,12 +184,13 @@ internal class ClickAutocompleteStorageDelegate(context: Context) : Autocomplete
         }
     }
 
+    /**
+     * Autofill gate for addresses and cards, delegated to
+     * [PasswordManager.autofillEnabled] so the read also refreshes its
+     * in-memory cache (fail-open on read failure, as before).
+     */
     private suspend fun autofillEnabled(): Boolean =
-        try {
-            appContext.dataStore.data.first()[AppSettings.AUTOFILL_ENABLED] ?: true
-        } catch (_: Exception) {
-            true
-        }
+        PasswordManager.autofillEnabled(appContext)
 
     private fun List<SavedAddress>.toAutocompleteAddresses(): Array<Autocomplete.Address> =
         map { saved ->
