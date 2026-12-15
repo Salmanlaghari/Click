@@ -7,10 +7,9 @@ import android.speech.SpeechRecognizer
 /**
  * Named [RecognitionListener] for AI-chat voice input.
  *
- * Kept as a named class (not an anonymous object) so the R8/ProGuard rules
- * can target it explicitly — release builds run with minification and the
- * SpeechRecognizer callback path must survive obfuscation.
- * See app/proguard-rules.pro.
+ * Named [RecognitionListener] instantiated directly from Kotlin. R8 keeps
+ * interface-override dispatch intact, so no broad keep rule is needed for
+ * this class (see app/proguard-rules.pro).
  */
 class VoiceInputListener(
     private val onResult: (String) -> Unit,

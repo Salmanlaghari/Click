@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -197,7 +198,10 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
-    implementation(libs.androidx.ui.tooling.preview)
+    // ui-tooling-preview intentionally NOT an implementation dependency:
+    // @Preview is used nowhere in the app, so the preview artifact only
+    // added DEX to release builds. debugImplementation ui-tooling below
+    // still covers debug tooling. (Play DEX-optimization, Feb 2027.)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.datastore.preferences)
@@ -249,4 +253,72 @@ dependencies {
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
+}
+
+// Play DEX-optimization requirement (15 Feb 2027): apps with >10 MB DEX need
+// >=25% optimization/shrinking/obfuscation coverage each; coverage % is only
+// confirmed in Play Console (App bundle explorer). This task reports the
+// uncompressed DEX total of the release APK after every assembleRelease so
+// CI logs show whether we are above/below the 10 MB line, and writes
+// dex-size.txt beside the R8 mapping/configuration/seeds/usage outputs.
+tasks.register("reportReleaseDexSize") {
+    doLast {
+        // This build uses AGP's default release APK output (no custom APK
+        // naming / applicationIdSuffix on release). Search the output dir
+        // instead of hardcoding the file name. This is a diagnostic
+        // finalizer: it must never fail a successful assembleRelease or
+        // mask an assembleRelease failure, so problems are loud warnings,
+        // not exceptions.
+        val apkDir = layout.buildDirectory
+            .dir("outputs/apk/release").get().asFile
+        val apks = apkDir.listFiles { f -> f.extension == "apk" }
+            ?.sortedBy { it.name } ?: emptyList()
+        if (apks.isEmpty()) {
+            println(
+                "WARNING reportReleaseDexSize: no release APK in " +
+                    "${apkDir.path} — DEX size NOT reported."
+            )
+            return@doLast
+        }
+        if (apks.size > 1) {
+            println(
+                "WARNING reportReleaseDexSize: ${apks.size} APKs in " +
+                    "${apkDir.path} (${apks.joinToString { it.name }}); " +
+                    "reporting the first."
+            )
+        }
+        val apk = apks.first()
+        var total = 0L
+        val lines = mutableListOf<String>()
+        ZipFile(apk).use { zip ->
+            zip.entries().asSequence()
+                .filter { it.name.matches(Regex("classes\\d*\\.dex")) }
+                .sortedBy { it.name }
+                .forEach { entry ->
+                    total += entry.size
+                    lines += "  ${entry.name}: ${entry.size} bytes"
+                }
+        }
+        val report = buildString {
+            appendLine(
+                "Release DEX total: $total bytes " +
+                    "(${"%.2f".format(total / 1048576.0)} MB)"
+            )
+            lines.forEach { appendLine(it) }
+            appendLine(
+                "Play threshold: >10 MB DEX needs >=25% optimization/" +
+                    "shrinking/obfuscation coverage (15 Feb 2027)."
+            )
+        }
+        println(report)
+        val out = layout.buildDirectory
+            .file("outputs/mapping/release/dex-size.txt").get().asFile
+        out.parentFile.mkdirs()
+        out.writeText(report)
+    }
+}
+// matching+configureEach (not tasks.named) because AGP registers variant
+// assemble tasks lazily; this stays correct regardless of registration order.
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    finalizedBy("reportReleaseDexSize")
 }
