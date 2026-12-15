@@ -37,6 +37,8 @@ import com.click.browser.engine.BrowserMode
 import com.click.browser.engine.BrowserSetting
 import com.click.browser.engine.BrowserSettingCapabilityPolicy
 import com.click.browser.engine.BrowserTabEngine
+import com.click.browser.engine.ClickAccount
+import ClickAccountManager
 import com.click.browser.engine.LightThemeVariant
 import com.click.browser.engine.ModePersonalization
 import com.click.browser.engine.ModeTheme
@@ -784,7 +786,7 @@ fun SettingsScreen(
             add(Row("Account & Sync") {
                 CardRow(theme) {
                     var account by remember {
-                        mutableStateOf<com.click.browser.engine.ClickAccount?>(null)
+                        mutableStateOf<ClickAccount?>(null)
                     }
                     var accountLoading by remember { mutableStateOf(true) }
                     var accountError by remember { mutableStateOf<String?>(null) }
@@ -796,7 +798,7 @@ fun SettingsScreen(
                             accountLoading = true
                             accountError = null
                             try {
-                                val signed = com.click.browser.engine.ClickAccountManager
+                                val signed = ClickAccountManager
                                     .handleSignInResult(context, result.data)
                                 if (signed == null) {
                                     accountError = "Sign-in cancelled"
@@ -812,7 +814,7 @@ fun SettingsScreen(
                     }
                     LaunchedEffect(Unit) {
                         account = try {
-                            com.click.browser.engine.ClickAccountManager.cachedAccount(context)
+                            ClickAccountManager.cachedAccount(context)
                         } catch (_: Exception) { null }
                         accountLoading = false
                     }
@@ -828,19 +830,21 @@ fun SettingsScreen(
                             fontSize = 13.sp,
                             color = theme.onSurface.copy(alpha = 0.6f)
                         )
-                        account != null -> Row(
+                        account != null -> {
+                            val currentAccount = account!!
+                            Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    account!!.name ?: "Google user",
+                                    currentAccount.name ?: "Google user",
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 15.sp,
                                     color = theme.onSurface
                                 )
                                 Text(
-                                    account!!.email ?: "",
+                                    currentAccount.email ?: "",
                                     fontSize = 12.sp,
                                     color = theme.onSurface.copy(alpha = 0.6f)
                                 )
@@ -848,18 +852,19 @@ fun SettingsScreen(
                             OutlinedButton(onClick = {
                                 accountScope.launch {
                                     try {
-                                        com.click.browser.engine.ClickAccountManager
+                                        ClickAccountManager
                                             .signOut(context)
                                     } catch (_: Exception) { }
                                     account = null
                                 }
                             }) { Text("Sign out") }
+                            }
                         }
                         else -> Button(
                             onClick = {
                                 accountError = null
                                 signInLauncher.launch(
-                                    com.click.browser.engine.ClickAccountManager
+                                    ClickAccountManager
                                         .signInIntent(context)
                                 )
                             },
