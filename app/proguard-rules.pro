@@ -1,60 +1,53 @@
 # Click Browser — R8/ProGuard rules (release builds run with minify + shrinkResources).
 #
-# These rules exist so R8's obfuscation doesn't break runtime behavior.
-# OkHttp, DataStore, and AndroidX WebKit ship their own consumer rules;
-# what we must keep explicitly is anything called by name from JavaScript.
+# Play DEX-optimization requirement (15 Feb 2027): apps with >10 MB DEX need
+# >=25% optimization, shrinking AND obfuscation coverage each. Every broad
+# `-keep ... { *; }` blocks all three for that class, so keeps here are kept
+# as narrow as runtime behavior allows. Libraries (OkHttp, DataStore,
+# AndroidX WebKit, ML Kit, Media3) ship their own consumer rules for their
+# reflection entry points — do not duplicate them as blanket keeps.
 
 # WebView JavascriptInterface bridges (VideoGrabberBridge, DevToolsBridge,
-# UserscriptBridge, WebRtcTestBridge): JS calls these methods BY NAME via
-# addJavascriptInterface, so neither the methods nor their names may be
-# renamed or stripped.
+# UserscriptBridge, WebRtcTestBridge, PasswordBridge): JS calls these methods
+# BY NAME via addJavascriptInterface, so the annotated method names must
+# survive. That is the only name-based contract — JS reaches the bridge via
+# the string name given to addJavascriptInterface, not the class name, and
+# un-annotated members are unreachable from JS. Bridge classes themselves are
+# instantiated from Kotlin, so reachability keeps them; no class keep needed.
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
--keepclasseswithmembernames class * {
-    @android.webkit.JavascriptInterface <methods>;
+
+# Manifest-declared components: the framework instantiates these by the class
+# name in the manifest, so keep the class name + no-arg constructor. Members
+# are dispatched through framework supertypes (Application/Service/Receiver
+# lifecycle overrides), which R8 preserves — `{ *; }` would needlessly block
+# shrinking/obfuscation of every member.
+-keep class com.click.browser.ClickApplication {
+    public <init>();
 }
-# Keep the bridge classes themselves instantiable.
--keep class com.click.browser.engine.*Bridge { *; }
+-keep class com.click.browser.engine.V9VpnService {
+    public <init>();
+}
+-keep class com.click.browser.engine.ClickDownloadActionReceiver {
+    public <init>();
+}
 
-# BuildConfig fields are read reflectively by nothing, but keep the class
-# itself to avoid any AGP/R8 edge cases with generated code.
--keep class com.click.browser.BuildConfig { *; }
-
-# AI-chat voice input: the SpeechRecognizer callback listener must survive
-# minification — the framework invokes these methods on the registered
-# listener instance.
--keep class com.click.browser.ui.screens.VoiceInputListener { *; }
-
-# V9 Shield VPN: the framework instantiates VpnService by name and calls its
-# lifecycle methods — keep the class and members unobfuscated.
--keep class com.click.browser.engine.V9VpnService { *; }
-# V9 engine profiles are read by name nowhere, but keep the object reachable
-# from ClickApplication (called before anything else).
--keep class com.click.browser.engine.V9Engine { *; }
--keep class com.click.browser.ClickApplication { *; }
-
-# ML Kit Translation: keep only the API surface we actually call
-# (ML Kit ships its own consumer rules for internals). Narrowed per review —
-# the old blanket keeps blocked obfuscation of whole packages.
--keep class com.google.mlkit.nl.translate.Translation { *; }
-
-# Background news alerts: WorkManager instantiates NewsNotificationWorker by
-# class name via reflection when the periodic work fires. WorkManager ships
-# consumer rules for Worker subclasses, but keep ours explicitly so a
-# library-rules change can never silently break scheduled alerts.
+# Background work: WorkManager instantiates workers by stored class name via
+# reflection (names persist in its database across updates), so the exact
+# constructor must survive. Already minimal — do not widen, do not remove.
 -keep class com.click.browser.engine.NewsNotificationWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
-# Click's own download engine: WorkManager instantiates the worker by class
-# name; the action receiver is declared in the manifest.
 -keep class com.click.browser.engine.ClickDownloadWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
--keep class com.click.browser.engine.ClickDownloadActionReceiver { *; }
--keep class com.google.mlkit.nl.translate.Translator { *; }
--keep class com.google.mlkit.nl.translate.TranslatorOptions { *; }
--keep class com.google.mlkit.nl.translate.TranslatorOptions$Builder { *; }
--keep class com.google.mlkit.nl.translate.TranslateLanguage { *; }
--keep class com.google.mlkit.common.model.DownloadConditions { *; }
--keep class com.google.mlkit.common.model.DownloadConditions$Builder { *; }
+
+# Deliberately NO keeps for:
+# - BuildConfig: generated, referenced internally, constants inlined by R8.
+# - V9Engine: plain Kotlin object, no JNI/native/reflection entry points;
+#   reachability from ClickApplication keeps what is used.
+# - VoiceInputListener: SpeechRecognizer dispatches through the
+#   RecognitionListener interface; R8 preserves override dispatch.
+# - ML Kit Translation classes: ML Kit AARs ship consumer rules with the
+#   precise keeps their internals need.

@@ -197,7 +197,10 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
-    implementation(libs.androidx.ui.tooling.preview)
+    // ui-tooling-preview intentionally NOT an implementation dependency:
+    // @Preview is used nowhere in the app, so the preview artifact only
+    // added DEX to release builds. debugImplementation ui-tooling below
+    // still covers debug tooling. (Play DEX-optimization, Feb 2027.)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.datastore.preferences)
