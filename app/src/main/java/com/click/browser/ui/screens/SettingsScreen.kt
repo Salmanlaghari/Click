@@ -38,7 +38,7 @@ import com.click.browser.engine.BrowserSetting
 import com.click.browser.engine.BrowserSettingCapabilityPolicy
 import com.click.browser.engine.BrowserTabEngine
 import com.click.browser.engine.ClickAccount
-import ClickAccountManager
+import com.click.browser.engine.ClickAccountManager
 import com.click.browser.engine.LightThemeVariant
 import com.click.browser.engine.ModePersonalization
 import com.click.browser.engine.ModeTheme
