@@ -253,3 +253,50 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
 }
+
+// Play DEX-optimization requirement (15 Feb 2027): apps with >10 MB DEX need
+// >=25% optimization/shrinking/obfuscation coverage each; coverage % is only
+// confirmed in Play Console (App bundle explorer). This task reports the
+// uncompressed DEX total of the release APK after every assembleRelease so
+// CI logs show whether we are above/below the 10 MB line, and writes
+// dex-size.txt beside the R8 mapping/configuration/seeds/usage outputs.
+tasks.register("reportReleaseDexSize") {
+    doLast {
+        val apk = layout.buildDirectory
+            .file("outputs/apk/release/app-release.apk").get().asFile
+        if (!apk.exists()) {
+            println("reportReleaseDexSize: no release APK at ${apk.path}, skipping.")
+            return@doLast
+        }
+        var total = 0L
+        val lines = mutableListOf<String>()
+        java.util.zip.ZipFile(apk).use { zip ->
+            zip.entries().asSequence()
+                .filter { it.name.matches(Regex("classes\\d*\\.dex")) }
+                .sortedBy { it.name }
+                .forEach { entry ->
+                    total += entry.size
+                    lines += "  ${entry.name}: ${entry.size} bytes"
+                }
+        }
+        val report = buildString {
+            appendLine(
+                "Release DEX total: $total bytes " +
+                    "(${"%.2f".format(total / 1048576.0)} MB)"
+            )
+            lines.forEach { appendLine(it) }
+            appendLine(
+                "Play threshold: >10 MB DEX needs >=25% optimization/" +
+                    "shrinking/obfuscation coverage (15 Feb 2027)."
+            )
+        }
+        println(report)
+        val out = layout.buildDirectory
+            .file("outputs/mapping/release/dex-size.txt").get().asFile
+        out.parentFile.mkdirs()
+        out.writeText(report)
+    }
+}
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    finalizedBy("reportReleaseDexSize")
+}
