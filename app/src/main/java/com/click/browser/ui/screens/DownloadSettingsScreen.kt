@@ -46,6 +46,7 @@ fun DownloadSettingsScreen(
         mutableStateOf(BrowserSettingsPolicy.DownloadDeleteMode.ASK)
     }
     var externalManager by remember { mutableStateOf(false) }
+    var settingsError by remember { mutableStateOf<String?>(null) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* state re-read in refresh() */ }
@@ -103,6 +104,14 @@ fun DownloadSettingsScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            settingsError?.let { error ->
+                Text(
+                    error,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             DlCard(theme) {
                 Text("Download location", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = theme.onSurface)
                 Text(
@@ -187,17 +196,24 @@ fun DownloadSettingsScreen(
                         checked = notificationsOn,
                         enabled = loaded,
                         onCheckedChange = { enabled ->
+                            val previous = notificationsOn
                             notificationsOn = enabled
                             scope.launch {
-                                DownloadSettings.setNotificationsEnabled(context, enabled)
-                            }
-                            if (enabled &&
-                                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
-                                !com.click.browser.engine.ClickDownloadNotifications.hasRuntimePermission(context)
-                            ) {
-                                notificationPermissionLauncher.launch(
-                                    android.Manifest.permission.POST_NOTIFICATIONS
-                                )
+                                val saved = DownloadSettings.setNotificationsEnabled(context, enabled)
+                                if (!saved) {
+                                    notificationsOn = previous
+                                    settingsError = "Couldn't save the notification setting. Your previous setting was kept."
+                                } else {
+                                    settingsError = null
+                                    if (enabled &&
+                                        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                                        !com.click.browser.engine.ClickDownloadNotifications.hasRuntimePermission(context)
+                                    ) {
+                                        notificationPermissionLauncher.launch(
+                                            android.Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    }
+                                }
                             }
                         }
                     )
@@ -211,7 +227,7 @@ fun DownloadSettingsScreen(
                     color = theme.onSurface
                 )
                 Text(
-                    "What happens when you remove a finished download from the list.",
+                    "Applies to finished downloads in Click's download list (Click engine). It does not change Android DownloadManager or other download types.",
                     fontSize = 12.sp, color = theme.onSurface.copy(alpha = 0.6f)
                 )
                 Spacer(Modifier.height(8.dp))
@@ -224,12 +240,19 @@ fun DownloadSettingsScreen(
                     enabled = loaded,
                     theme = theme,
                     onSelect = {
+                        val previous = deleteMode
                         deleteMode = BrowserSettingsPolicy.DownloadDeleteMode.DELETE_FILE
                         scope.launch {
-                            DownloadSettings.setDeleteMode(
+                            val saved = DownloadSettings.setDeleteMode(
                                 context,
                                 BrowserSettingsPolicy.DownloadDeleteMode.DELETE_FILE
                             )
+                            if (!saved) {
+                                deleteMode = previous
+                                settingsError = "Couldn't save the delete setting. Your previous setting was kept."
+                            } else {
+                                settingsError = null
+                            }
                         }
                     }
                 )
@@ -242,12 +265,19 @@ fun DownloadSettingsScreen(
                     enabled = loaded,
                     theme = theme,
                     onSelect = {
+                        val previous = deleteMode
                         deleteMode = BrowserSettingsPolicy.DownloadDeleteMode.HISTORY_ONLY
                         scope.launch {
-                            DownloadSettings.setDeleteMode(
+                            val saved = DownloadSettings.setDeleteMode(
                                 context,
                                 BrowserSettingsPolicy.DownloadDeleteMode.HISTORY_ONLY
                             )
+                            if (!saved) {
+                                deleteMode = previous
+                                settingsError = "Couldn't save the delete setting. Your previous setting was kept."
+                            } else {
+                                settingsError = null
+                            }
                         }
                     }
                 )
@@ -259,12 +289,19 @@ fun DownloadSettingsScreen(
                     enabled = loaded,
                     theme = theme,
                     onSelect = {
+                        val previous = deleteMode
                         deleteMode = BrowserSettingsPolicy.DownloadDeleteMode.ASK
                         scope.launch {
-                            DownloadSettings.setDeleteMode(
+                            val saved = DownloadSettings.setDeleteMode(
                                 context,
                                 BrowserSettingsPolicy.DownloadDeleteMode.ASK
                             )
+                            if (!saved) {
+                                deleteMode = previous
+                                settingsError = "Couldn't save the delete setting. Your previous setting was kept."
+                            } else {
+                                settingsError = null
+                            }
                         }
                     }
                 )
@@ -288,9 +325,16 @@ fun DownloadSettingsScreen(
                         checked = externalManager,
                         enabled = loaded,
                         onCheckedChange = { enabled ->
+                            val previous = externalManager
                             externalManager = enabled
                             scope.launch {
-                                DownloadSettings.setExternalManager(context, enabled)
+                                val saved = DownloadSettings.setExternalManager(context, enabled)
+                                if (!saved) {
+                                    externalManager = previous
+                                    settingsError = "Couldn't save this setting. Your previous setting was kept."
+                                } else {
+                                    settingsError = null
+                                }
                             }
                         }
                     )

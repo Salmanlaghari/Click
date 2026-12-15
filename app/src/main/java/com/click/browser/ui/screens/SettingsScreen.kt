@@ -798,12 +798,14 @@ fun SettingsScreen(
                             accountLoading = true
                             accountError = null
                             try {
-                                val signed = ClickAccountManager
-                                    .handleSignInResult(context, result.data)
-                                if (signed == null) {
-                                    accountError = "Sign-in cancelled"
-                                } else {
-                                    account = signed
+                                if (result.data != null) {
+                                    val signed = ClickAccountManager
+                                        .handleSignInResult(context, result.data)
+                                    if (signed == null) {
+                                        accountError = "Sign-in cancelled"
+                                    } else {
+                                        account = signed
+                                    }
                                 }
                             } catch (e: Exception) {
                                 accountError = "Sign-in failed: " +
@@ -854,8 +856,11 @@ fun SettingsScreen(
                                     try {
                                         ClickAccountManager
                                             .signOut(context)
-                                    } catch (_: Exception) { }
-                                    account = null
+                                        account = null
+                                    } catch (e: Exception) {
+                                        accountError = "Sign-out failed: " +
+                                            (e.message ?: "unknown error").take(100)
+                                    }
                                 }
                             }) { Text("Sign out") }
                             }
@@ -911,12 +916,31 @@ fun SettingsScreen(
                         )
                     }
                     var downloadNotifs by remember { mutableStateOf(true) }
+                    var downloadNotifsLoaded by remember { mutableStateOf(false) }
+                    var downloadNotifsError by remember { mutableStateOf<String?>(null) }
                     val notifScope = rememberCoroutineScope()
                     LaunchedEffect(Unit) {
                         systemAllowed = androidx.core.app.NotificationManagerCompat
                             .from(context).areNotificationsEnabled()
-                        downloadNotifs = com.click.browser.engine.DownloadSettings
-                            .notificationsEnabled(context)
+                        try {
+                            downloadNotifs = com.click.browser.engine.DownloadSettings
+                                .notificationsEnabled(context)
+                            downloadNotifsLoaded = true
+                        } catch (e: Exception) {
+                            downloadNotifsError = "Failed to load download notification setting: " +
+                                (e.message ?: "unknown error").take(100)
+                        }
+                    }
+                    val lifecycle = (context as? androidx.activity.ComponentActivity)?.lifecycle
+                    DisposableEffect(lifecycle) {
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                systemAllowed = androidx.core.app.NotificationManagerCompat
+                                    .from(context).areNotificationsEnabled()
+                            }
+                        }
+                        lifecycle?.addObserver(observer)
+                        onDispose { lifecycle?.removeObserver(observer) }
                     }
                     Text(
                         "System notifications",
@@ -965,14 +989,35 @@ fun SettingsScreen(
                         "Progress with Pause, Resume and Cancel, plus a finish alert",
                         downloadNotifs,
                         { on ->
+                            val previous = downloadNotifs
                             downloadNotifs = on
+                            downloadNotifsError = null
                             notifScope.launch {
-                                com.click.browser.engine.DownloadSettings
-                                    .setNotificationsEnabled(context, on)
+                                try {
+                                    val success = com.click.browser.engine.DownloadSettings
+                                        .setNotificationsEnabled(context, on)
+                                    if (!success) {
+                                        downloadNotifs = previous
+                                        downloadNotifsError = "Failed to save download notification setting."
+                                    }
+                                } catch (e: Exception) {
+                                    downloadNotifs = previous
+                                    downloadNotifsError = "Failed to save download notification setting: " +
+                                        (e.message ?: "unknown error").take(100)
+                                }
                             }
                         },
-                        theme
+                        theme,
+                        enabled = downloadNotifsLoaded
                     )
+                    if (downloadNotifsError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            downloadNotifsError!!,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     HorizontalDivider(color = theme.onSurface.copy(alpha = 0.1f))
                     ToggleRow(
                         "News notifications",
@@ -994,6 +1039,7 @@ fun SettingsScreen(
                         )
                     }
                     var linksLoaded by remember { mutableStateOf(false) }
+                    var linksError by remember { mutableStateOf<String?>(null) }
                     val linksScope = rememberCoroutineScope()
                     LaunchedEffect(Unit) {
                         try {
@@ -1002,8 +1048,11 @@ fun SettingsScreen(
                                 .normalizeOpenLinksMode(
                                     prefs[com.click.browser.engine.AppSettings.OPEN_LINKS_MODE]
                                 )
-                        } catch (_: Exception) { }
-                        linksLoaded = true
+                            linksLoaded = true
+                        } catch (e: Exception) {
+                            linksError = "Failed to load link setting: " +
+                                (e.message ?: "unknown error").take(100)
+                        }
                     }
                     Text(
                         "Open links in apps",
@@ -1030,7 +1079,9 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = linksLoaded) {
+                                    val previous = linksMode
                                     linksMode = mode
+                                    linksError = null
                                     linksScope.launch {
                                         try {
                                             context.dataStore.edit { prefs ->
@@ -1038,7 +1089,11 @@ fun SettingsScreen(
                                                     com.click.browser.engine.BrowserSettingsPolicy
                                                         .openLinksModeValue(mode)
                                             }
-                                        } catch (_: Exception) { }
+                                        } catch (e: Exception) {
+                                            linksMode = previous
+                                            linksError = "Failed to save link setting: " +
+                                                (e.message ?: "unknown error").take(100)
+                                        }
                                     }
                                 }
                                 .padding(vertical = 4.dp),
@@ -1060,6 +1115,14 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    if (linksError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            linksError!!,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             })
 
@@ -1071,6 +1134,7 @@ fun SettingsScreen(
                 CardRow(theme) {
                     var autoCheck by remember { mutableStateOf(true) }
                     var updateLoaded by remember { mutableStateOf(false) }
+                    var updateError by remember { mutableStateOf<String?>(null) }
                     val updateScope = rememberCoroutineScope()
                     LaunchedEffect(Unit) {
                         try {
@@ -1078,8 +1142,11 @@ fun SettingsScreen(
                             autoCheck = prefs[
                                 com.click.browser.engine.AppSettings.UPDATE_AUTO_CHECK
                             ] != false
-                        } catch (_: Exception) { }
-                        updateLoaded = true
+                            updateLoaded = true
+                        } catch (e: Exception) {
+                            updateError = "Failed to load update setting: " +
+                                (e.message ?: "unknown error").take(100)
+                        }
                     }
                     InfoLine(
                         "App version",
@@ -1093,17 +1160,32 @@ fun SettingsScreen(
                             "You choose when to install.",
                         autoCheck,
                         { on ->
+                            val previous = autoCheck
                             autoCheck = on
+                            updateError = null
                             updateScope.launch {
                                 try {
                                     context.dataStore.edit { prefs ->
                                         prefs[com.click.browser.engine.AppSettings.UPDATE_AUTO_CHECK] = on
                                     }
-                                } catch (_: Exception) { }
+                                } catch (e: Exception) {
+                                    autoCheck = previous
+                                    updateError = "Failed to save update setting: " +
+                                        (e.message ?: "unknown error").take(100)
+                                }
                             }
                         },
-                        theme
+                        theme,
+                        enabled = updateLoaded
                     )
+                    if (updateError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            updateError!!,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = {
@@ -1125,7 +1207,6 @@ fun SettingsScreen(
                     ) { Text("Check for updates now") }
                 }
             })
-
             // ================= ABOUT =================
             add(Row("About") {
                 SectionHeader("About", Icons.Default.Info, theme)

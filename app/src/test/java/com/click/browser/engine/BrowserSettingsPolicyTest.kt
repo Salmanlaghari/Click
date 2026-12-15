@@ -129,25 +129,177 @@ class BrowserSettingsPolicyTest {
         )
     }
 
+    @Test
+    fun shouldOffer_doubleWwwMatchesItselfNotBare() {
+        val exceptions = setOf("www.www.example.com")
+        assertFalse(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "www.www.example.com", exceptions)
+        )
+        assertTrue(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "example.com", exceptions)
+        )
+        assertTrue(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "www.example.com", exceptions)
+        )
+        // Stored via normalize is idempotent and still matches double-www live host.
+        val stored = BrowserSettingsPolicy.normalizeExceptionHost("www.www.example.com")!!
+        assertFalse(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "www.www.example.com", setOf(stored))
+        )
+        assertTrue(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "example.com", setOf(stored))
+        )
+    }
+
+    @Test
+    fun shouldOffer_idnPunycodeEquivalence() {
+        assertFalse(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "münchen.de", setOf("xn--mnchen-3ya.de")
+            )
+        )
+        assertFalse(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "xn--mnchen-3ya.de", setOf("münchen.de")
+            )
+        )
+        assertFalse(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "www.münchen.de", setOf("xn--mnchen-3ya.de")
+            )
+        )
+        assertTrue(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "münchen.de", setOf("example.com")
+            )
+        )
+    }
+
+    @Test
+    fun shouldOffer_ipv6BracketedAndBareMatch() {
+        val exceptions = setOf("[::1]")
+        assertFalse(BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "::1", exceptions))
+        assertFalse(BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "[::1]", exceptions))
+        assertFalse(BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "[::1]:8080", exceptions))
+        assertFalse(BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "https://[::1]:8080/path", exceptions))
+        assertFalse(BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "0:0:0:0:0:0:0:1", exceptions))
+        assertTrue(BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "[::2]", exceptions))
+        assertTrue(BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "example.com", exceptions))
+    }
+
+    @Test
+    fun shouldOffer_userinfoAndNonHttpScheme() {
+        assertFalse(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "https://user:pass@example.com", setOf("example.com")
+            )
+        )
+        assertFalse(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "https://example.com@evil.com", setOf("evil.com")
+            )
+        )
+        assertTrue(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "https://example.com@evil.com", setOf("example.com")
+            )
+        )
+        assertFalse(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "ftp://example.com", setOf("example.com")
+            )
+        )
+        assertFalse(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "ftp://example.com:21/path", setOf("example.com")
+            )
+        )
+    }
+
+    @Test
+    fun shouldOffer_underscoreAndValidIpv4() {
+        assertFalse(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "_dmarc.example.com", setOf("_dmarc.example.com")
+            )
+        )
+        assertFalse(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "192.168.1.1", setOf("192.168.1.1")
+            )
+        )
+        assertTrue(
+            BrowserSettingsPolicy.shouldOfferPasswordSave(
+                SavePasswordMode.ASK, "192.168.1.2", setOf("192.168.1.1")
+            )
+        )
+    }
+
+    @Test
+    fun shouldOffer_localhostSingleLabelStillWorks() {
+        assertTrue(BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "localhost", emptySet()))
+        assertFalse(BrowserSettingsPolicy.shouldOfferPasswordSave(SavePasswordMode.ASK, "localhost", setOf("localhost")))
+    }
+
     // ---------- normalizeExceptionHost ----------
 
     @Test
     fun normalizeExceptionHost_validHosts() {
         assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("example.com"))
         assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("  Example.COM  "))
-        assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("www.example.com"))
+        // www. is preserved by normalize (canonical comparison strips exactly one).
+        assertEquals("www.example.com", BrowserSettingsPolicy.normalizeExceptionHost("www.example.com"))
+        assertEquals("www.www.example.com", BrowserSettingsPolicy.normalizeExceptionHost("www.www.example.com"))
         assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("example.com."))
-        assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("www.example.com."))
+        assertEquals("www.example.com", BrowserSettingsPolicy.normalizeExceptionHost("www.example.com."))
         assertEquals("sub.example.co.uk", BrowserSettingsPolicy.normalizeExceptionHost("sub.example.co.uk"))
+    }
+
+    @Test
+    fun normalizeExceptionHost_idempotent() {
+        for (input in listOf("www.example.com", "www.www.example.com", "example.com", "münchen.de", "[::1]", "::1", "192.168.1.1", "_dmarc.example.com")) {
+            val once = BrowserSettingsPolicy.normalizeExceptionHost(input)
+            assertEquals("not null for $input", true, once != null)
+            assertEquals(once, BrowserSettingsPolicy.normalizeExceptionHost(once))
+        }
     }
 
     @Test
     fun normalizeExceptionHost_stripsSchemePathAndPort() {
         assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("http://example.com"))
-        assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("https://www.example.com/login"))
+        assertEquals("www.example.com", BrowserSettingsPolicy.normalizeExceptionHost("https://www.example.com/login"))
         assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("https://example.com:8080/path?x=1"))
         assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("example.com/path"))
-        assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("HTTPS://WWW.EXAMPLE.COM:443/"))
+        assertEquals("www.example.com", BrowserSettingsPolicy.normalizeExceptionHost("HTTPS://WWW.EXAMPLE.COM:443/"))
+        assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("ftp://example.com"))
+        assertEquals("example.com", BrowserSettingsPolicy.normalizeExceptionHost("https://user:pass@example.com"))
+        assertEquals("evil.com", BrowserSettingsPolicy.normalizeExceptionHost("https://example.com@evil.com"))
+    }
+
+    @Test
+    fun normalizeExceptionHost_idnToPunycode() {
+        assertEquals("xn--mnchen-3ya.de", BrowserSettingsPolicy.normalizeExceptionHost("münchen.de"))
+        assertEquals("xn--mnchen-3ya.de", BrowserSettingsPolicy.normalizeExceptionHost("MÜNCHEN.DE"))
+        assertEquals("xn--mnchen-3ya.de", BrowserSettingsPolicy.normalizeExceptionHost("xn--mnchen-3ya.de"))
+        assertEquals("www.xn--mnchen-3ya.de", BrowserSettingsPolicy.normalizeExceptionHost("www.münchen.de"))
+    }
+
+    @Test
+    fun normalizeExceptionHost_ipv6AndIpv4() {
+        assertEquals("[::1]", BrowserSettingsPolicy.normalizeExceptionHost("[::1]"))
+        assertEquals("[::1]", BrowserSettingsPolicy.normalizeExceptionHost("::1"))
+        assertEquals("[::1]", BrowserSettingsPolicy.normalizeExceptionHost("[::1]:8080"))
+        assertEquals("[::1]", BrowserSettingsPolicy.normalizeExceptionHost("https://[::1]:8080/path"))
+        assertEquals("192.168.1.1", BrowserSettingsPolicy.normalizeExceptionHost("192.168.1.1"))
+        assertEquals("192.168.1.1", BrowserSettingsPolicy.normalizeExceptionHost("192.168.1.1:8080"))
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost("[not-ipv6]"))
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost("[::1"))
+    }
+
+    @Test
+    fun normalizeExceptionHost_underscoreAccepted() {
+        assertEquals("_dmarc.example.com", BrowserSettingsPolicy.normalizeExceptionHost("_dmarc.example.com"))
+        assertEquals("my_host.example.com", BrowserSettingsPolicy.normalizeExceptionHost("my_host.example.com"))
     }
 
     @Test
@@ -163,6 +315,37 @@ class BrowserSettingsPolicyTest {
         assertNull(BrowserSettingsPolicy.normalizeExceptionHost("example..com"))
         assertNull(BrowserSettingsPolicy.normalizeExceptionHost("."))
         assertNull(BrowserSettingsPolicy.normalizeExceptionHost("https://"))
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost("-example.com"))
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost("example-.com"))
+    }
+
+    @Test
+    fun normalizeExceptionHost_rejectsNumericAndInvalidIpForms() {
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost("example.123"))
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost("999.999.999.999"))
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost("1.2.3.4.5"))
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost("0x7f.0.0.1"))
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost("256.1.1.1"))
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost("1.2.3"))
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost("12345"))
+        // Valid IPv4 is still accepted.
+        assertEquals("192.168.1.1", BrowserSettingsPolicy.normalizeExceptionHost("192.168.1.1"))
+        assertEquals("10.0.0.1", BrowserSettingsPolicy.normalizeExceptionHost("10.0.0.1"))
+    }
+
+    @Test
+    fun normalizeExceptionHost_rejectsOversizedLabelAndTotal() {
+        val label64 = "a".repeat(64) + ".com"
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost(label64))
+        val label63 = "a".repeat(63) + ".com"
+        assertEquals(label63, BrowserSettingsPolicy.normalizeExceptionHost(label63))
+        val total254 = ("a".repeat(63) + ".") + ("b".repeat(63) + ".") + ("c".repeat(63) + ".") + ("d".repeat(61) + ".com")
+        // total254 is 254 chars including final ".com"; ensure >253.
+        assertTrue(total254.length > 253)
+        assertNull(BrowserSettingsPolicy.normalizeExceptionHost(total254))
+        val total253Host = ("a".repeat(63) + ".") + ("b".repeat(63) + ".") + ("c".repeat(63) + ".") + "d".repeat(57) + ".com"
+        assertEquals(253, total253Host.length)
+        assertEquals(total253Host, BrowserSettingsPolicy.normalizeExceptionHost(total253Host))
     }
 
     // ---------- OpenLinksMode normalization / values ----------
@@ -212,6 +395,8 @@ class BrowserSettingsPolicyTest {
 
         // ASK launches only with a user gesture, otherwise asks first.
         assertEquals(LinkLaunch.LAUNCH_NOW, BrowserSettingsPolicy.linkLaunch(OpenLinksMode.ASK, hasUserGesture = true))
+        assertEquals(LinkLaunch.LAUNCH_NOW, BrowserSettingsPolicy.linkLaunch(OpenLinksMode.ASK, hasUserGesture = false))
+
         assertEquals(LinkLaunch.ASK_FIRST, BrowserSettingsPolicy.linkLaunch(OpenLinksMode.ASK, hasUserGesture = false))
     }
 
@@ -236,8 +421,7 @@ class BrowserSettingsPolicyTest {
     @Test
     fun downloadDeleteMode_valuesRoundTrip() {
         assertEquals("ask", BrowserSettingsPolicy.downloadDeleteModeValue(DownloadDeleteMode.ASK))
-        assertEquals("file", BrowserSettingsPolicy.downloadDeleteModeValue(DownloadDeleteMode.DELETE_FILE))
-        assertEquals("history", BrowserSettingsPolicy.downloadDeleteModeValue(DownloadDeleteMode.HISTORY_ONLY))
+        assertEquals("never", BrowserSettingsPolicy.downloadDeleteModeValue(DownloadDeleteMode.NEVER))
         for (mode in DownloadDeleteMode.values()) {
             assertEquals(
                 mode,

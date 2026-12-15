@@ -56,11 +56,13 @@ object DownloadSettings {
         Log.w(TAG, "notifications read failed", e); true
     }
 
-    suspend fun setNotificationsEnabled(context: Context, enabled: Boolean) {
-        try {
+    suspend fun setNotificationsEnabled(context: Context, enabled: Boolean): Boolean {
+        return try {
             context.dataStore.edit { it[AppSettings.DOWNLOAD_NOTIFICATIONS_ENABLED] = enabled }
+            true
         } catch (e: Exception) {
             Log.w(TAG, "notifications write failed", e)
+            false
         }
     }
 
@@ -77,14 +79,16 @@ object DownloadSettings {
     suspend fun setDeleteMode(
         context: Context,
         mode: BrowserSettingsPolicy.DownloadDeleteMode
-    ) {
-        try {
+    ): Boolean {
+        return try {
             context.dataStore.edit {
                 it[AppSettings.DOWNLOAD_DELETE_MODE] =
                     BrowserSettingsPolicy.downloadDeleteModeValue(mode)
             }
+            true
         } catch (e: Exception) {
             Log.w(TAG, "delete mode write failed", e)
+            false
         }
     }
 
@@ -95,11 +99,13 @@ object DownloadSettings {
         Log.w(TAG, "external manager read failed", e); false
     }
 
-    suspend fun setExternalManager(context: Context, enabled: Boolean) {
-        try {
+    suspend fun setExternalManager(context: Context, enabled: Boolean): Boolean {
+        return try {
             context.dataStore.edit { it[AppSettings.DOWNLOAD_EXTERNAL_MANAGER] = enabled }
+            true
         } catch (e: Exception) {
             Log.w(TAG, "external manager write failed", e)
+            false
         }
     }
 

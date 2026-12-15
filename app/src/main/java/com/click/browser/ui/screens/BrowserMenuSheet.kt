@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,8 +98,16 @@ fun BrowserMenuSheet(
     canGoForward: Boolean = false,
     onBack: () -> Unit = {},
     onForward: () -> Unit = {},
-    /** Working (enabled, not policy-blocked) extension count, null = not loaded yet. */
+    /**
+     * Working (enabled, not policy-blocked) extension count.
+     * null = unknown/not loaded or failed, 0 = loaded none working.
+     */
     extensionsWorkingCount: Int? = null,
+    /**
+     * Whether extensions are applicable to the current tab: false in
+     * private/WebView tabs where Gecko add-ons cannot run.
+     */
+    extensionsApplicable: Boolean = true,
     onQuit: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -233,7 +243,7 @@ fun BrowserMenuSheet(
                             MenuDivider(theme)
                             MenuRow(
                                 theme = theme, icon = Icons.Default.Share,
-                                label = "Share…", onClick = onShare
+                                label = "Share…", enabled = hasCurrentPage, onClick = onShare
                             )
                         }
                         MenuCustomization.MenuItemId.OPEN_IN_APP -> MenuRow(
@@ -247,15 +257,27 @@ fun BrowserMenuSheet(
                         MenuCustomization.MenuItemId.EXTENSIONS -> MenuRow(
                             theme = theme, icon = Icons.Default.Extension,
                             label = "Extensions",
-                            trailing = extensionsWorkingCount?.let { count ->
+                            trailing = if (!extensionsApplicable) {
                                 {
                                     Text(
-                                        count.toString(),
+                                        "Gecko tabs only",
                                         fontSize = 13.sp,
                                         color = theme.onSurface.copy(alpha = 0.6f)
                                     )
                                 }
-                            },
+                            } else if (extensionsWorkingCount != null) {
+                                val count = extensionsWorkingCount
+                                {
+                                    Text(
+                                        "$count working",
+                                        fontSize = 13.sp,
+                                        color = theme.onSurface.copy(alpha = 0.6f),
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "$count extensions working"
+                                        }
+                                    )
+                                }
+                            } else null,
                             onClick = onExtensions
                         )
                         MenuCustomization.MenuItemId.FIND_IN_PAGE -> MenuRow(

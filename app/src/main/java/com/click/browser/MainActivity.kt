@@ -2604,6 +2604,7 @@ class MainActivity : FragmentActivity() {
             var showSiteInfoPanel by remember { mutableStateOf(false) }
             var installedAddonPanelItems by remember { mutableStateOf<List<InstalledAddonPanelItem>>(emptyList()) }
             var installedAddonPanelLoading by remember { mutableStateOf(false) }
+            var installedAddonPanelLoaded by remember { mutableStateOf(false) }
             var installedAddonPanelError by remember { mutableStateOf<String?>(null) }
             var installedAddonPanelWarning by remember { mutableStateOf<String?>(null) }
             var installedAddonPanelPreinstalledRetries by remember { mutableStateOf(0) }
@@ -2704,6 +2705,7 @@ class MainActivity : FragmentActivity() {
                                         runOnUiThread {
                                             if (requestId == installedAddonPanelRequestId) {
                                                 installedAddonPanelItems = items
+                                                installedAddonPanelLoaded = true
                                                 installedAddonPanelLoading = false
                                                 installedAddonPanelError = null
                                                 installedAddonPanelWarning =
@@ -4095,8 +4097,7 @@ class MainActivity : FragmentActivity() {
                     blockThirdPartyCookies = prefs[AppSettings.BLOCK_THIRD_PARTY_COOKIES] == true
                     safeBrowsingEnabled = prefs[AppSettings.SAFE_BROWSING_ENABLED] != false
                     clearOnExitEnabled = prefs[AppSettings.CLEAR_ON_EXIT] == true
-                    openLinksMode = com.click.browser.engine.BrowserSettingsPolicy
-                        .normalizeOpenLinksMode(prefs[AppSettings.OPEN_LINKS_MODE])
+                    // openLinksMode not seeded here: live collect is authoritative.
                     liveProtectionLevel = protectionLevel
                     liveBlockThirdPartyCookies = blockThirdPartyCookies
                     liveSafeBrowsingEnabled = safeBrowsingEnabled
@@ -7418,7 +7419,7 @@ class MainActivity : FragmentActivity() {
                                                                     )
                                                                     scope.launch {
                                                                         val managerEnabled = try {
-                                                                            com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity)
+                                                                            com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity) && com.click.browser.engine.PasswordManager.autofillEnabled(this@MainActivity)
                                                                         } catch (_: Exception) { false }
                                                                         if (!managerEnabled) return@launch
                                                                         val hasCredential = com.click.browser.engine.PasswordManager.hasForOrigin(
@@ -7474,7 +7475,7 @@ class MainActivity : FragmentActivity() {
                                                                                         return@launch
                                                                                     }
                                                                                     val retryManagerEnabled = try {
-                                                                                        com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity)
+                                                                                        com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity) && com.click.browser.engine.PasswordManager.autofillEnabled(this@MainActivity)
                                                                                     } catch (_: Exception) { false }
                                                                                     val retryHasCredential = if (retryManagerEnabled) {
                                                                                         try {
@@ -7521,7 +7522,7 @@ class MainActivity : FragmentActivity() {
                                                                         ) {
                                                                             scope.launch {
                                                                                 val enabledAfterAuth = try {
-                                                                                    com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity)
+                                                                                    com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity) && com.click.browser.engine.PasswordManager.autofillEnabled(this@MainActivity)
                                                                                 } catch (_: Exception) { false }
                                                                                 if (!enabledAfterAuth) return@launch
                                                                                 if (finishedTab.webView !== wv) return@launch
@@ -7597,7 +7598,7 @@ class MainActivity : FragmentActivity() {
                                                                                 wv.postDelayed({
                                                                                     scope.launch {
                                                                                         val enabledLater = try {
-                                                                                            com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity)
+                                                                                            com.click.browser.engine.PasswordManager.isEnabled(this@MainActivity) && com.click.browser.engine.PasswordManager.autofillEnabled(this@MainActivity)
                                                                                         } catch (_: Exception) { false }
                                                                                         if (enabledLater) {
                                                                                             wv.post { fillIfStillEligible(enabledLater) }
@@ -11909,7 +11910,7 @@ class MainActivity : FragmentActivity() {
                                 // menu row (IronFox shows it too): load
                                 // once if we have never listed add-ons.
                                 LaunchedEffect(Unit) {
-                                    if (installedAddonPanelItems.isEmpty() &&
+                                    if (!installedAddonPanelLoaded &&
                                         !installedAddonPanelLoading
                                     ) {
                                         loadInstalledAddonPanelItems()
@@ -12076,15 +12077,15 @@ class MainActivity : FragmentActivity() {
                                         showBrowserMenu = false
                                         currentTab.browserSession.goForwardIfPossible()
                                     },
-                                    extensionsWorkingCount = installedAddonPanelItems
-                                        .takeIf { it.isNotEmpty() }
-                                        ?.count { it.isWorking },
+                                    extensionsWorkingCount = if (installedAddonPanelLoaded) installedAddonPanelItems.count { it.isWorking } else null,
+                                    extensionsApplicable = !currentTab.isIncognito && currentTab.engine == BrowserTabEngine.GECKOVIEW,
                                     onQuit = {
                                         showBrowserMenu = false
-                                        // finishAffinity: onDestroy sees
-                                        // isFinishing, so "Clear data on
-                                        // exit" is honoured on Quit too.
-                                        finishAffinity()
+                                        // Flush session before exit: the debounced saver may not have run yet. finishAffinity: onDestroy sees isFinishing, so "Clear data on exit" is honoured on Quit too.
+                                        scope.launch {
+                                            if (!liveFlags.clearOnExit && !clearOnExitCached) runCatching { SessionRestore.saveSession(this@MainActivity, V9Engine.bootMode, liveRestoreTabs, liveRestoreActiveIndex) }
+                                            finishAffinity()
+                                        }
                                     },
                                     onDismiss = { showBrowserMenu = false }
                                 )

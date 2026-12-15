@@ -1,5 +1,9 @@
 package com.click.browser.engine
 
+import java.net.IDN
+import java.net.Inet6Address
+import java.net.InetAddress
+
 /**
  * Pure-Kotlin policy helpers for browser settings.
  * No Android dependencies so this can be unit-tested on the JVM.
@@ -36,8 +40,18 @@ object BrowserSettingsPolicy {
 
     /**
      * Normalize a user-entered exception host, or return null if invalid.
-     * Trims, lowercases, strips scheme/path/port and a leading "www.",
-     * and strips a trailing dot. Requires at least one dot.
+     * Trims, lowercases, strips scheme/path/port and a trailing dot.
+     * A leading "www." is intentionally NOT stripped here: canonical
+     * comparison strips exactly one "www." on both sides, so storing
+     * "www.example.com" (and even "www.www.example.com") is idempotent
+     * and double-www hosts match themselves but not the bare host.
+     * Unicode IDN labels are converted to punycode (IDN.toASCII, no
+     * ALLOW_UNASSIGNED) so unicode and xn-- forms are equivalent.
+     * Labels containing '_' are accepted consistently in both normalize
+     * and canonical forms (e.g. _dmarc.example.com), so they can match.
+     * Accepts valid IPv4 and bracketed/bare IPv6 (returned bracketed,
+     * canonical/compressed). Rejects oversized labels/totals, all-numeric
+     * TLDs, invalid/alternate IPv4 forms.
      */
     fun normalizeExceptionHost(raw: String?): String? {
         if (raw == null) return null
@@ -45,23 +59,66 @@ object BrowserSettingsPolicy {
         if (trimmed.isBlank()) return null
         if (trimmed.any { it.isWhitespace() }) return null
 
-        var host = stripSchemeAndAuthority(trimmed)
-        host = host.removeSuffix(".")
-        host = host.removePrefix("www.")
-        host = host.removeSuffix(".")
+        val stripped = stripSchemeAndAuthority(trimmed)
+        if (stripped.isBlank()) return null
 
+        // IPv6 (bracketed from stripSchemeAndAuthority, incl. bare input).
+        if (stripped.startsWith("[") && stripped.endsWith("]")) {
+            val inside = stripped.substring(1, stripped.length - 1)
+            val canonical = canonicalIpv6(inside) ?: return null
+            return "[$canonical]"
+        }
+        if (stripped.contains(':')) return null
+
+        var host = stripped.removeSuffix(".")
         if (host.isBlank()) return null
-        if (!host.contains('.')) return null
         if (host.any { it.isWhitespace() }) return null
 
-        val labels = host.split('.')
-        val isValid = labels.all { label ->
-            label.isNotEmpty() &&
-                !label.startsWith('-') &&
-                !label.endsWith('-') &&
-                label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
+        // A dot is required (after the one www. that canonical strips,
+        // so "localhost"/"www.localhost" are rejected but
+        // "www.example.com" and "www.www.example.com" are accepted).
+        val withoutWww = host.removePrefix("www.")
+        if (!withoutWww.contains('.')) return null
+
+        val rawLabels = host.split('.')
+        if (rawLabels.any { it.isEmpty() }) return null
+
+        // IDNA-convert each label to punycode/ASCII.
+        val labels = mutableListOf<String>()
+        for (label in rawLabels) {
+            val ascii = toAsciiLabel(label) ?: return null
+            labels.add(ascii)
         }
-        return if (isValid) host else null
+        host = labels.joinToString(".")
+
+        if (host.length > 253) return null
+        if (labels.any { it.isEmpty() || it.length > 63 }) return null
+
+        val isValidLabelChars = labels.all { label ->
+            !label.startsWith('-') &&
+                !label.endsWith('-') &&
+                label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }
+        }
+        if (!isValidLabelChars) return null
+
+        // Alternate / invalid numeric IP forms.
+        val allNumericOrHex = labels.all { label ->
+            label.all { it in '0'..'9' } || label.matches(Regex("0x[0-9a-f]+"))
+        }
+        val hasHexLabel = labels.any { it.matches(Regex("0x[0-9a-f]+")) }
+        val isValidIpv4 = labels.size == 4 && labels.all { label ->
+            label.all { it in '0'..'9' } &&
+                (label.length == 1 || !label.startsWith("0")) &&
+                (label.toIntOrNull()?.let { it in 0..255 } == true)
+        }
+        if (hasHexLabel && allNumericOrHex) return null
+        if (labels.all { it.all { c -> c in '0'..'9' } } && !isValidIpv4) return null
+        if (isValidIpv4) return host
+
+        // Reject all-numeric TLD (valid IPv4 already returned above).
+        if (labels.last().all { it in '0'..'9' }) return null
+
+        return host
     }
 
     enum class OpenLinksMode { ASK, OPEN, NEVER }
@@ -113,27 +170,101 @@ object BrowserSettingsPolicy {
     private fun canonicalForComparison(raw: String): String? {
         val trimmed = raw.trim().lowercase()
         if (trimmed.isBlank()) return null
-        var host = stripSchemeAndAuthority(trimmed)
-        host = host.removeSuffix(".")
+        if (trimmed.any { it.isWhitespace() }) return null
+        val stripped = stripSchemeAndAuthority(trimmed)
+        if (stripped.isBlank()) return null
+
+        if (stripped.startsWith("[") && stripped.endsWith("]")) {
+            val inside = stripped.substring(1, stripped.length - 1)
+            val canonical = canonicalIpv6(inside) ?: return null
+            return "[$canonical]"
+        }
+        if (stripped.contains(':')) return null
+
+        var host = stripped.removeSuffix(".")
+        if (host.isBlank()) return null
+
+        // IDNA-convert each label so unicode and punycode match.
+        val labels = host.split('.')
+        val asciiLabels = mutableListOf<String>()
+        for (label in labels) {
+            if (label.isEmpty()) return null
+            asciiLabels.add(toAsciiLabel(label) ?: return null)
+        }
+        host = asciiLabels.joinToString(".")
+        if (host.length > 253) return null
+
+        // Strip exactly one leading www. on both sides (idempotent
+        // w.r.t. stored normalized exceptions, which keep www.).
         host = host.removePrefix("www.")
         host = host.removeSuffix(".")
-        return host.takeIf { it.isNotBlank() }
+        return host.takeIf { it.isNotBlank() && !it.startsWith('.') && !it.endsWith('.') }
     }
 
-    /** Strips scheme, path/query/fragment, userinfo, and port from a host-like string. */
+    /**
+     * Strips any scheme:// prefix (validated scheme pattern), path/query/
+     * fragment, userinfo (last '@'), and a validated numeric port.
+     * Bracketed IPv6 keeps brackets (port outside brackets stripped);
+     * bare IPv6 (2+ colons) is returned bracketed. Returns "" for an
+     * invalid port / malformed bracketed authority (fail-closed).
+     */
     private fun stripSchemeAndAuthority(input: String): String {
         var result = input
-        result = when {
-            result.startsWith("http://") -> result.removePrefix("http://")
-            result.startsWith("https://") -> result.removePrefix("https://")
-            else -> result
-        }
+        val schemeMatch = Regex("^[a-z][a-z0-9+.-]*://").find(result)
+        if (schemeMatch != null) result = result.substring(schemeMatch.value.length)
+
         val pathStart = result.indexOfFirst { it == '/' || it == '?' || it == '#' }
         if (pathStart >= 0) result = result.substring(0, pathStart)
+
         val at = result.lastIndexOf('@')
         if (at >= 0) result = result.substring(at + 1)
-        val colon = result.indexOf(':')
-        if (colon >= 0) result = result.substring(0, colon)
+
+        if (result.startsWith("[")) {
+            val close = result.indexOf(']')
+            if (close < 0) return ""
+            val inside = result.substring(1, close)
+            val rest = result.substring(close + 1)
+            if (rest.isNotEmpty()) {
+                if (!rest.startsWith(":") || rest.length < 2 || !rest.substring(1).all { it in '0'..'9' }) {
+                    return ""
+                }
+            }
+            return "[$inside]"
+        }
+
+        val colonCount = result.count { it == ':' }
+        if (colonCount >= 2) {
+            // Bare IPv6 literal.
+            return "[$result]"
+        }
+        if (colonCount == 1) {
+            val colon = result.indexOf(':')
+            val port = result.substring(colon + 1)
+            if (port.isEmpty() || !port.all { it in '0'..'9' }) return ""
+            result = result.substring(0, colon)
+        }
         return result
+    }
+
+    private fun toAsciiLabel(label: String): String? {
+        if (label.isEmpty()) return null
+        return try {
+            IDN.toASCII(label, 0).lowercase()
+        } catch (e: IllegalArgumentException) {
+            // Fallback for ASCII labels IDN rejects (e.g. containing '_'):
+            // keep them verbatim if they are otherwise valid label chars.
+            if (label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }) label else null
+        }
+    }
+
+    private fun canonicalIpv6(inside: String): String? {
+        if (inside.isBlank() || !inside.contains(':')) return null
+        if (inside.any { !(it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.') }) return null
+        return try {
+            val addr = InetAddress.getByName(inside)
+            if (addr is Inet6Address) addr.hostAddress?.lowercase() else null
+        } catch (e: Exception) {
+            null
+        }
     }
 }

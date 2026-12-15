@@ -220,14 +220,30 @@ fun DownloadsScreen(
             ) {
                 com.click.browser.engine.BrowserSettingsPolicy.DownloadDeleteAction.ASK_USER ->
                     pendingDeleteRecord = record
-                com.click.browser.engine.BrowserSettingsPolicy.DownloadDeleteAction.DELETE_FILE_AND_HISTORY ->
-                    com.click.browser.engine.ClickDownloadEngine.dismiss(
+                com.click.browser.engine.BrowserSettingsPolicy.DownloadDeleteAction.DELETE_FILE_AND_HISTORY -> {
+                    val deleted = com.click.browser.engine.ClickDownloadEngine.dismiss(
                         context, mode, record.id, deleteFile = true
                     )
-                com.click.browser.engine.BrowserSettingsPolicy.DownloadDeleteAction.HISTORY_ONLY ->
-                    com.click.browser.engine.ClickDownloadEngine.dismiss(
+                    if (!deleted) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Couldn't delete the file — it is still in your downloads.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                com.click.browser.engine.BrowserSettingsPolicy.DownloadDeleteAction.HISTORY_ONLY -> {
+                    val dismissed = com.click.browser.engine.ClickDownloadEngine.dismiss(
                         context, mode, record.id, deleteFile = false
                     )
+                    if (!dismissed) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Couldn't delete the file — it is still in your downloads.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
             }
         }
     }
@@ -662,9 +678,16 @@ fun DownloadsScreen(
                 TextButton(onClick = {
                     pendingDeleteRecord = null
                     scope.launch {
-                        com.click.browser.engine.ClickDownloadEngine.dismiss(
+                        val deleted = com.click.browser.engine.ClickDownloadEngine.dismiss(
                             context, mode, record.id, deleteFile = true
                         )
+                        if (!deleted) {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Couldn't delete the file — it is still in your downloads.",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 }) { Text("Delete file") }
             },
@@ -673,9 +696,16 @@ fun DownloadsScreen(
                     TextButton(onClick = {
                         pendingDeleteRecord = null
                         scope.launch {
-                            com.click.browser.engine.ClickDownloadEngine.dismiss(
+                            val dismissed = com.click.browser.engine.ClickDownloadEngine.dismiss(
                                 context, mode, record.id, deleteFile = false
                             )
+                            if (!dismissed) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Couldn't delete the file — it is still in your downloads.",
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
                         }
                     }) { Text("History only") }
                     TextButton(onClick = { pendingDeleteRecord = null }) {
@@ -685,7 +715,6 @@ fun DownloadsScreen(
             }
         )
     }
-
     openWithTarget?.let { target ->
         OpenWithSheet(target = target, onDismiss = { openWithTarget = null })
     }

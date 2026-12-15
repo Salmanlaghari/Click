@@ -53,6 +53,9 @@ object PasswordManager {
     @Volatile
     private var cachedEnabled: Boolean? = null
 
+    @Volatile
+    private var cachedAutofill: Boolean? = null
+
     private fun getOrCreateKey(): SecretKey {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         (ks.getEntry(KEYSTORE_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let {
@@ -112,6 +115,29 @@ object PasswordManager {
     }
 
     /**
+     * Whether autofill of logins, addresses and cards in Click is allowed
+     * by the user's "Autofill in Click" toggle. Read failures fail open
+     * (cached value if known, else true), consistent with the autocomplete
+     * delegate's previous behaviour, so a transient read failure does not
+     * silently disable autofill.
+     */
+    suspend fun autofillEnabled(context: Context): Boolean {
+        return try {
+            val enabled = context.dataStore.data.first()[AppSettings.AUTOFILL_ENABLED] ?: true
+            cachedAutofill = enabled
+            enabled
+        } catch (e: Exception) {
+            android.util.Log.w("PasswordManager", "autofillEnabled read failed", e)
+            cachedAutofill ?: true
+        }
+    }
+
+    /** Updates the in-memory autofill cache immediately, e.g. after the settings toggle is written. */
+    fun setCachedAutofill(enabled: Boolean) {
+        cachedAutofill = enabled
+    }
+
+    /**
      * IronFox-style save-offer gate (Settings → Passwords): "Never save"
      * mode and per-host exceptions suppress the offer entirely, on both
      * the WebView and GeckoView login flows. Read failures fail closed
@@ -142,21 +168,24 @@ object PasswordManager {
     /**
      * Cache-only variant of [getAllForHost] for callers that must not block
      * (the GeckoView storage delegate runs on the UI thread): null while
-     * the vault has not been loaded this process OR while the enabled state
-     * is still unknown (the caller then falls back to the async path, which
-     * checks the flag on disk first). Otherwise the exact-host matches —
-     * empty when the password manager is disabled.
+     * the vault has not been loaded this process, while the enabled state
+     * is still unknown, OR while the autofill state is still unknown (the
+     * caller then falls back to the async path, which checks both flags
+     * on disk first). Otherwise the exact-host matches — empty when the
+     * password manager is disabled or autofill is off.
      */
     fun cachedLoginsForHost(host: String): List<SavedPassword>? {
         val all = cache ?: return null
         val enabled = cachedEnabled ?: return null
-        if (!enabled) return emptyList()
+        val autofill = cachedAutofill ?: return null
+        if (!enabled || !autofill) return emptyList()
         return savedPasswordsForExactHost(all, host)
     }
 
-    /** Loads the vault and the enabled flag into the in-memory cache. */
+    /** Loads the vault, the enabled flag and the autofill flag into the in-memory cache. */
     suspend fun warmCache(context: Context) {
         isEnabled(context)
+        autofillEnabled(context)
         getAll(context)
     }
 
