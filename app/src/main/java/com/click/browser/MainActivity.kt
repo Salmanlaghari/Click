@@ -12368,10 +12368,28 @@ class MainActivity : FragmentActivity() {
                                             }
                                         )
                                 ) {
-                                    if (currentTab.url == "about:blank") {
-                                        HomeDashboardContent()
-                                    } else {
-                                        WebPageContent()
+                                    // Private tabs are about:blank too, but they
+                                    // must NEVER show the normal dashboard
+                                    // (news/history/recent tabs/profile would
+                                    // leak into the private surface — Prince's
+                                    // 16 Dec 2026 screenshot). Route by
+                                    // homeSurfaceFor so incognito gets its own
+                                    // clearly-private home.
+                                    when (homeSurfaceFor(currentTab.url, currentTab.isIncognito)) {
+                                        HomeSurface.PRIVATE_HOME -> PrivateTabHomeScreen(
+                                            theme = theme,
+                                            onNavigate = { input ->
+                                                pendingKeyboardDismissTabId = currentTab.id.takeIf {
+                                                    currentTab.engine == BrowserTabEngine.WEBVIEW
+                                                }
+                                                dismissBrowserKeyboard()
+                                                val destination = cleanTrackingUrl(formatUrl(input, currentSearchEngineSetting))
+                                                currentTab.url = destination
+                                                currentTab.browserSession?.loadUrl(destination)
+                                            }
+                                        )
+                                        HomeSurface.NORMAL_HOME -> HomeDashboardContent()
+                                        HomeSurface.WEB_PAGE -> WebPageContent()
                                     }
 
                                 // 7. DevTools lives in a dismissible bottom sheet now
@@ -12538,6 +12556,7 @@ class MainActivity : FragmentActivity() {
                                     onAi = { if (tamperBlocked) showTamperDialog = true else showAiChat = true },
                                     onBookmarks = { showBookmarks = true },
                                     onPrivateTab = { handleFeature(FeatureId.PRIVATE_TAB) },
+                                    isPrivateActive = currentTab.isIncognito,
                                     onMenu = { showBrowserMenu = true },
                                     modifier = Modifier.align(Alignment.BottomCenter)
                                 )

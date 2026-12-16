@@ -2467,7 +2467,8 @@ fun ClickBottomNav(
     onBookmarks: () -> Unit,
     onPrivateTab: () -> Unit,
     onMenu: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPrivateActive: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     Surface(
@@ -2484,7 +2485,7 @@ fun ClickBottomNav(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ClickNavItem(icon = Icons.Default.Home, label = "Home", selected = true, theme = theme, onClick = onHome)
+            ClickNavItem(icon = Icons.Default.Home, label = "Home", selected = !isPrivateActive, theme = theme, onClick = onHome)
 
             // Tabs with count badge
             BadgedBox(
@@ -2549,7 +2550,7 @@ fun ClickBottomNav(
             }
 
             ClickNavItem(icon = Icons.Default.Bookmark, label = "Bookmarks", selected = false, theme = theme, onClick = onBookmarks)
-            ClickNavItem(icon = Icons.Default.Lock, label = "Private", selected = false, theme = theme, onClick = onPrivateTab)
+            ClickNavItem(icon = Icons.Default.Lock, label = "Private", selected = isPrivateActive, theme = theme, onClick = onPrivateTab)
             ClickNavItem(icon = Icons.Default.Menu, label = "Menu", selected = false, theme = theme, onClick = onMenu)
         }
     }
