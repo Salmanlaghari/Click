@@ -12376,7 +12376,7 @@ class MainActivity : FragmentActivity() {
                                     // homeSurfaceFor so incognito gets its own
                                     // clearly-private home.
                                     when (homeSurfaceFor(currentTab.url, currentTab.isIncognito)) {
-                                        HomeSurface.PRIVATE_HOME -> PrivateTabHomeScreen(
+                                        HomeSurface.PRIVATE_HOME -> key(currentTab.id) { PrivateTabHomeScreen(
                                             theme = theme,
                                             onNavigate = { input ->
                                                 pendingKeyboardDismissTabId = currentTab.id.takeIf {
@@ -12387,7 +12387,7 @@ class MainActivity : FragmentActivity() {
                                                 currentTab.url = destination
                                                 currentTab.browserSession?.loadUrl(destination)
                                             }
-                                        )
+                                        ) }
                                         HomeSurface.NORMAL_HOME -> HomeDashboardContent()
                                         HomeSurface.WEB_PAGE -> WebPageContent()
                                     }

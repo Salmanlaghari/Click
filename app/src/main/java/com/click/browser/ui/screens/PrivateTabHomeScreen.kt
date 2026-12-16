@@ -1,6 +1,8 @@
 package com.click.browser.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,7 +51,7 @@ enum class HomeSurface {
 }
 
 fun homeSurfaceFor(url: String, isIncognito: Boolean): HomeSurface {
-    return if (url == "about:blank") {
+    return if (url.isBlank() || url.equals("about:blank", ignoreCase = true)) {
         if (isIncognito) HomeSurface.PRIVATE_HOME else HomeSurface.NORMAL_HOME
     } else {
         HomeSurface.WEB_PAGE
@@ -86,6 +88,7 @@ fun PrivateTabHomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -185,7 +188,7 @@ fun PrivateTabHomeScreen(
                     onClick = { submit() },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = theme.primary,
-                        contentColor = Color.White
+                        contentColor = Color(0xFF111827)
                     ),
                     modifier = Modifier
                         .semantics { contentDescription = "Open" }

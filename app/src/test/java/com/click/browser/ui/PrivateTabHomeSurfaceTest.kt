@@ -24,6 +24,13 @@ class PrivateTabHomeSurfaceTest {
     }
 
     @Test
+    fun blankAndCaseVariantsIncognito_isPrivateHome() {
+        assertEquals(HomeSurface.PRIVATE_HOME, homeSurfaceFor(url = "", isIncognito = true))
+        assertEquals(HomeSurface.PRIVATE_HOME, homeSurfaceFor(url = "About:Blank", isIncognito = true))
+        assertEquals(HomeSurface.NORMAL_HOME, homeSurfaceFor(url = "", isIncognito = false))
+    }
+
+    @Test
     fun realUrlNormal_isWebPage() {
         assertEquals(
             HomeSurface.WEB_PAGE,
