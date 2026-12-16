@@ -40,7 +40,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.click.browser.ui.theme.ModeTheme
+import com.click.browser.engine.ModeTheme
 
 enum class HomeSurface {
     NORMAL_HOME,
