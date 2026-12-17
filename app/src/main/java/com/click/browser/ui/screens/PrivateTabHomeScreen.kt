@@ -76,11 +76,16 @@ fun PrivateTabHomeScreen(
 
     LaunchedEffect(pendingInput) {
         val destination = pendingInput ?: return@LaunchedEffect
-        withFrameNanos { }
-        onNavigate(destination)
-        pendingInput = null
-        opening = false
-        input = ""
+        try {
+            withFrameNanos { }
+            onNavigate(destination)
+            input = ""
+        } finally {
+            // Kilo warning: a throwing onNavigate must not leave the
+            // loading state stuck on forever.
+            pendingInput = null
+            opening = false
+        }
     }
 
     fun submit() {

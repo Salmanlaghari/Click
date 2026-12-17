@@ -36,6 +36,8 @@ object VpnConfigBuilder {
      * address the server cannot reach — VPN showed connected while every
      * page failed with a DNS error (Prince, 17 Dec 2026).
      */
+    const val TUN_ADDRESS = "172.19.0.1"
+    const val TUN_PREFIX_LENGTH = 30
     const val TUN_DNS_ADDRESS = "172.19.0.2"
     private const val MIN_TUN_MTU = 1280
 
@@ -106,7 +108,7 @@ object VpnConfigBuilder {
                 .put("tag", "tun-in")
                 .put("interface_name", "click-tun0")
                 .put("address", JSONArray()
-                    .put("172.19.0.1/30")
+                    .put("$TUN_ADDRESS/$TUN_PREFIX_LENGTH")
                     .put("fdfe:dcba:9876::1/126"))
                 .put("mtu", DEFAULT_TUN_MTU)
                 .put("auto_route", true)
