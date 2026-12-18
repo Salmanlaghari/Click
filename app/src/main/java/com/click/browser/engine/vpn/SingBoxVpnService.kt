@@ -273,12 +273,14 @@ class SingBoxVpnService : VpnService(), PlatformInterface, CommandServerHandler 
         val builder = Builder()
             .setSession("Click VPN")
             .setMtu(mtu)
-            .addAddress("172.19.0.1", 30)
+            .addAddress(VpnConfigBuilder.TUN_ADDRESS, VpnConfigBuilder.TUN_PREFIX_LENGTH)
             .addAddress("fdfe:dcba:9876::1", 126)
             // FULL tunnel: default routes (this is what changes the IP).
             .addRoute("0.0.0.0", 0)
             .addRoute("::", 0)
-            .addDnsServer("172.19.0.1")
+            // Must be sing-box's derived TUN DNS address (tun + 1), NOT
+            // the TUN address itself — see VpnConfigBuilder.TUN_DNS_ADDRESS.
+            .addDnsServer(VpnConfigBuilder.TUN_DNS_ADDRESS)
             .setBlocking(false)
         if (Build.VERSION.SDK_INT >= 29) {
             try { builder.setMetered(false) } catch (_: Throwable) {}

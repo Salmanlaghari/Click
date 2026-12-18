@@ -70,6 +70,37 @@ class VpnConfigBuilderTest {
     }
 
     @Test
+    fun routeHijacksDnsIntoDnsModule() {
+        // Regression (Prince, 17 Dec 2026): VPN connected but every page
+        // failed DNS. Without hijack-dns rules, plain port-53 queries
+        // fell through to the proxy outbound as raw UDP to a private
+        // address and died. Both the protocol tag and port 53 must be
+        // hijacked, after sniff.
+        val rules = builtInConfig().getJSONObject("route").getJSONArray("rules")
+        val actions = (0 until rules.length()).map { rules.getJSONObject(it) }
+        val sniffIndex = actions.indexOfFirst { it.optString("action") == "sniff" }
+        val protocolIndex = actions.indexOfFirst {
+            it.optString("action") == "hijack-dns" && it.optString("protocol") == "dns"
+        }
+        val portIndex = actions.indexOfFirst {
+            it.optString("action") == "hijack-dns" && it.optInt("port") == 53
+        }
+        assertTrue("sniff rule missing", sniffIndex >= 0)
+        assertTrue("protocol:dns hijack-dns rule missing", protocolIndex > sniffIndex)
+        assertTrue("port:53 hijack-dns rule missing", portIndex > sniffIndex)
+    }
+
+    @Test
+    fun tunDnsAddressIsDerivedAddressNotTunAddress() {
+        // sing-box auto-hijacks only tun-address + 1. Android must be
+        // told that address, never the TUN address itself.
+        val inbound = builtInConfig().getJSONArray("inbounds").getJSONObject(0)
+        val tunAddress = inbound.getJSONArray("address").getString(0)
+        assertEquals("172.19.0.1/30", tunAddress)
+        assertEquals("172.19.0.2", VpnConfigBuilder.TUN_DNS_ADDRESS)
+    }
+
+    @Test
     fun dnsStillDetoursThroughProxyWithCfFinal() {
         // Leak protection must survive the migration: both DoH servers
         // detour through the tunnel and cf-doh stays the final server.

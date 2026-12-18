@@ -25,6 +25,20 @@ object VpnConfigBuilder {
 
     private const val TAG = "VpnConfig"
     const val DEFAULT_TUN_MTU = 1400
+
+    /**
+     * DNS address Android must be told about (VpnService.Builder.addDnsServer).
+     *
+     * sing-box derives its TUN DNS address as tun-address + 1
+     * (172.19.0.1/30 -> 172.19.0.2) and only auto-hijacks queries sent to
+     * THAT address. Telling Android 172.19.0.1 (the TUN address itself)
+     * sent every lookup to the proxy outbound as plain UDP to a private
+     * address the server cannot reach — VPN showed connected while every
+     * page failed with a DNS error (Prince, 17 Dec 2026).
+     */
+    const val TUN_ADDRESS = "172.19.0.1"
+    const val TUN_PREFIX_LENGTH = 30
+    const val TUN_DNS_ADDRESS = "172.19.0.2"
     private const val MIN_TUN_MTU = 1280
 
     /** Keep tunnel packets within a conservative mobile-network path MTU. */
@@ -94,7 +108,7 @@ object VpnConfigBuilder {
                 .put("tag", "tun-in")
                 .put("interface_name", "click-tun0")
                 .put("address", JSONArray()
-                    .put("172.19.0.1/30")
+                    .put("$TUN_ADDRESS/$TUN_PREFIX_LENGTH")
                     .put("fdfe:dcba:9876::1/126"))
                 .put("mtu", DEFAULT_TUN_MTU)
                 .put("auto_route", true)
@@ -102,15 +116,18 @@ object VpnConfigBuilder {
                 .put("stack", "gvisor")))
 
         // NOTE (sing-box >= 1.13): the "dns" outbound type was removed —
-        // DNS now travels via the servers' "detour", and plain port-53
-        // traffic simply falls through to "final" (the proxy). No leak.
+        // DNS now travels via the servers' "detour". Plain port-53 traffic
+        // must be handed to the DNS module with the hijack-dns route rules
+        // below; without them it falls through to "final" (the proxy) as
+        // raw UDP and name resolution dies while the tunnel looks up.
         config.put("outbounds", JSONArray()
             .put(outbound)
             .put(JSONObject().put("type", "direct").put("tag", "direct"))
             .put(JSONObject().put("type", "block").put("tag", "block")))
 
-        // Route: everything unmatched goes through the proxy (including
-        // plain DNS, which then exits at the server — no leak).
+        // Route: DNS is hijacked into the DNS module (which answers via
+        // the in-tunnel DoH servers above); everything else unmatched goes
+        // through the proxy.
         // NOTE (sing-box >= 1.13): the legacy inbound "sniff" field was
         // REMOVED — sniffing is now the route rule action below (see the
         // sing-box migration guide: migrate legacy inbound fields to
@@ -124,7 +141,18 @@ object VpnConfigBuilder {
         config.put("route", JSONObject()
             .put("rules", JSONArray()
                 .put(JSONObject()
-                    .put("action", "sniff")))
+                    .put("action", "sniff"))
+                // Hijack DNS into sing-box's DNS module. protocol:dns
+                // (needs the sniff above) catches queries the core tags,
+                // port:53 catches plain DNS to ANY resolver address
+                // (carrier DNS, Gecko plain fallback) so nothing leaks
+                // or dies as raw UDP through the proxy outbound.
+                .put(JSONObject()
+                    .put("protocol", "dns")
+                    .put("action", "hijack-dns"))
+                .put(JSONObject()
+                    .put("port", 53)
+                    .put("action", "hijack-dns")))
             .put("final", "proxy")
             .put("auto_detect_interface", true)
             .put("default_domain_resolver", JSONObject()

@@ -151,11 +151,15 @@ android {
         buildConfig = true
     }
     packaging {
-        // The release APK currently stores every native library uncompressed.
-        // Compress the distributed artifact; Android extracts .so files on install,
-        // so this reduces APK/download size but can increase installed storage.
+        // Compress native libraries in the APK and load them in place
+        // (extractNativeLibs=false): legacy packaging stored every .so
+        // uncompressed AND extracted a second copy on install, which is
+        // how a ~159 MB release APK became ~230 MB installed on device
+        // (Prince, 17 Dec 2026). Device-verify GeckoView + libbox start
+        // after this change; revert only if a library truly needs a
+        // real file path.
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -167,7 +171,7 @@ androidComponents {
     onVariants { variant ->
         // `useLegacyPackaging` above affects directly assembled APKs only.
         // Also compress .so files in APKs generated from the App Bundle for Play delivery.
-        variant.packaging.jniLibs.useLegacyPackagingFromBundle.set(true)
+        variant.packaging.jniLibs.useLegacyPackagingFromBundle.set(false)
     }
 }
 
