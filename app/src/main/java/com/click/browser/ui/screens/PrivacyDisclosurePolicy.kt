@@ -34,9 +34,4 @@ internal object PrivacyDisclosurePolicy {
     const val V9_SHIELD_RESPONSIBLE_USE =
         "V9 Shield is a privacy tool, not intended for illegal activity; it does not hide " +
             "wrongdoing from the law. Click applies no political censorship."
-
-    const val VPN_DNS_LEAK_TEST_GUIDANCE =
-        "After connecting, check whether the detected resolver is consistent with this tunnel's " +
-            "DNS-over-HTTPS path. An unexpected ISP resolver may indicate a leak. A single test " +
-            "is only a spot check; it cannot guarantee that every DNS request is leak-free."
 }

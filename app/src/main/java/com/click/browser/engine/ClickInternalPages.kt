@@ -33,7 +33,7 @@ object ClickInternalPages {
         Page("history", "History", "Browsing history"),
         Page("downloads", "Downloads", "Downloaded files"),
         Page("bookmarks", "Bookmarks", "Saved bookmarks"),
-        Page("vpn", "Click VPN", "Full-tunnel VPN settings"),
+        Page("vpn", "Click VPN", "Manual custom server settings"),
         Page("cookies", "Cookies", "Cookie manager"),
         Page("dns", "DNS", "DNS-over-HTTPS settings"),
         Page("newtab", "New Tab", "Premium home page"),

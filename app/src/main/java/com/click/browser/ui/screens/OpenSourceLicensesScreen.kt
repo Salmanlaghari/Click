@@ -89,12 +89,6 @@ private val THIRD_PARTY_NOTICES = listOf(
         version = "21.2.0",
         description = "Google account sign-in integration.",
         referenceUrl = "https://developers.google.com/identity/sign-in/android/start-integrating"
-    ),
-    ThirdPartyNotice(
-        name = "sing-box libbox",
-        version = "v1.14.3",
-        description = "VPN core, built from the official source release.",
-        referenceUrl = "https://github.com/SagerNet/sing-box/tree/v1.14.3"
     )
 )
 
