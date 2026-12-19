@@ -32,6 +32,10 @@ APPROVED_ADDITIONS = {
     # containing it is submitted.
     ("uses-permission", ((ANDROID + "name", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"),)),
 }
+APPROVED_REMOVALS = {
+    # Prince-approved 2026-12-19 (PR #303): READ_PHONE_STATE came from the sing-box libbox AAR merged manifest; removing sing-box/libbox removes it. Manual custom servers need no phone-state permission.
+    ("uses-permission", ((ANDROID + "name", "android.permission.READ_PHONE_STATE"),)),
+}
 
 
 def permissions(path: Path) -> set[PermissionDeclaration]:
@@ -77,18 +81,23 @@ def main() -> int:
     added, removed = candidate - baseline, baseline - candidate
     approved_added = added & APPROVED_ADDITIONS
     blocked_added = added - APPROVED_ADDITIONS
+    approved_removed = removed & APPROVED_REMOVALS
+    blocked_removed = removed - APPROVED_REMOVALS
     if approved_added:
         print("Owner-approved merged permission additions:")
         print("\n".join(f"  + {row}" for row in describe(approved_added)))
-    if blocked_added or removed:
+    if approved_removed:
+        print("Owner-approved merged permission removals:")
+        print("\n".join(f"  - {row}" for row in describe(approved_removed)))
+    if blocked_added or blocked_removed:
         if blocked_added:
             print("New merged permissions (blocked):")
             print("\n".join(f"  + {row}" for row in describe(blocked_added)))
-        if removed:
+        if blocked_removed:
             print("Baseline merged permissions removed (review required):")
-            print("\n".join(f"  - {row}" for row in describe(removed)))
+            print("\n".join(f"  - {row}" for row in describe(blocked_removed)))
         return 1
-    if not approved_added:
+    if not approved_added and not approved_removed:
         print(f"Merged permission declarations unchanged from main ({len(candidate)} entries).")
     return 0
 
