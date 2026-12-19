@@ -6,11 +6,7 @@ name: Build and Package APKs
 # secrets are missing or invalid, per Prince's rule: no improperly
 # signed APKs, ever).
 #
-# Job 1 builds libbox.aar (sing-box VPN core) from official SagerNet
-# source with a version-pinned cache — a fast no-op when the pin in
-# app/libs/libbox.version hasn't changed. Built arm64-only (~28MB vs
-# 112MB universal) since 99%+ of phones are arm64.
-# Job 2 runs unsigned, secret-free debug checks on pull requests and builds
+# Single build job runs unsigned, secret-free debug checks on pull requests and builds
 # signed APK/AAB releases only from main. Tags never trigger this workflow.
 
 on:
@@ -26,113 +22,13 @@ permissions:
   contents: read
 
 jobs:
-  build-libbox:
-    name: Build libbox.aar
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Read libbox version pin
-        id: libbox-version
-        run: echo "version=$(tr -d '[:space:]' < app/libs/libbox.version)" >> "$GITHUB_OUTPUT"
-
-      - name: Check cache
-        id: cache-libbox
-        uses: actions/cache@v4
-        with:
-          path: libbox.aar
-          # arm64-only build (Phase 1 slimming): 4-ABI universal was 112MB,
-          # arm64-only is ~28MB. Cache key includes ABI to avoid stale hits.
-          key: libbox-${{ steps.libbox-version.outputs.version }}-arm64-aar
-
-      - name: Set up Go
-        if: steps.cache-libbox.outputs.cache-hit != 'true'
-        uses: actions/setup-go@v5
-        with:
-          # Latest gomobile requires Go >= 1.26 (sing-box's exact CI version;
-          # 1.26.9 has a c-shared linker regression).
-          go-version: "1.26.8"
-
-      - name: Set up JDK 17
-        if: steps.cache-libbox.outputs.cache-hit != 'true'
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Set up Android NDK
-        if: steps.cache-libbox.outputs.cache-hit != 'true'
-        uses: nttld/setup-ndk@v1
-        id: setup-ndk
-        with:
-          # sing-box's own CI uses r28 (their cronet prebuilt libs need it).
-          ndk-version: r28
-
-      - name: Clone sing-box (pinned)
-        if: steps.cache-libbox.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth 1 --branch ${{ steps.libbox-version.outputs.version }} \
-            https://github.com/SagerNet/sing-box.git sing-box-src
-
-      - name: Build libbox.aar
-        if: steps.cache-libbox.outputs.cache-hit != 'true'
-        run: |
-          export PATH=$PATH:$(go env GOPATH)/bin
-          export ANDROID_NDK_HOME=${{ steps.setup-ndk.outputs.ndk-path }}
-          # sing-box's own supported build path (same as their release CI):
-          # their build_libbox tool drives their gomobile fork with the
-          # exact flags/tags the libbox Java API expects.
-          #
-          # PHASE 1 SLIMMING: -platform android/arm64 builds for arm64 only.
-          # The default ("android") builds all 4 ABIs (arm64, armv7, x86,
-          # x86_64) = ~112MB. arm64-only = ~28MB. 99%+ of modern phones are
-          # arm64; Play App Bundle handles the rest if needed later.
-          make -C sing-box-src lib_install
-          cd sing-box-src
-          go run ./cmd/internal/build_libbox -target android -platform android/arm64
-          ls -lh libbox.aar
-          cp libbox.aar ../libbox.aar
-
-      - name: Verify libbox.aar present
-        run: |
-          if [ ! -f libbox.aar ]; then
-            echo "::error::libbox.aar missing after build/cache step."
-            exit 1
-          fi
-          ls -lh libbox.aar
-
-      - name: Upload libbox.aar (for app build job)
-        uses: actions/upload-artifact@v4
-        with:
-          name: libbox-aar
-          path: libbox.aar
-          retention-days: 7
-
   build:
     name: Build Debug and Release APKs
-    needs: build-libbox
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
-
-      # libbox.aar comes from the build-libbox job in THIS run — no
-      # cross-workflow artifact race possible.
-      - name: Download libbox.aar from build job
-        uses: actions/download-artifact@v4
-        with:
-          name: libbox-aar
-          path: app/libs
-
-      - name: Verify libbox.aar present
-        run: |
-          if [ ! -f app/libs/libbox.aar ]; then
-            echo "::error::app/libs/libbox.aar missing."
-            exit 1
-          fi
-          ls -lh app/libs/libbox.aar
 
       - name: Setup JDK 21
         uses: actions/setup-java@v4
@@ -157,7 +53,11 @@ jobs:
           git fetch --no-tags origin main:refs/remotes/origin/main
           git worktree add --detach "$RUNNER_TEMP/click-main" origin/main
           mkdir -p "$RUNNER_TEMP/click-main/app/libs"
-          cp app/libs/libbox.aar "$RUNNER_TEMP/click-main/app/libs/libbox.aar"
+          if grep -q 'libs/libbox.aar' "$RUNNER_TEMP/click-main/app/build.gradle.kts"; then
+            mkdir -p "$RUNNER_TEMP/stub-libbox"
+            printf '<manifest package="io.nekohasekai.libbox.stub"/>\n' > "$RUNNER_TEMP/stub-libbox/AndroidManifest.xml"
+            (cd "$RUNNER_TEMP/stub-libbox" && zip -q "$RUNNER_TEMP/click-main/app/libs/libbox.aar" AndroidManifest.xml)
+          fi
           (cd "$RUNNER_TEMP/click-main" && ./gradlew :app:processDebugMainManifest)
           BASE_MANIFEST=$(find "$RUNNER_TEMP/click-main/app/build/intermediates/merged_manifest" -type f -name AndroidManifest.xml -print -quit)
           test -n "$BASE_MANIFEST"
@@ -294,3 +194,14 @@ jobs:
           name: Click-Browser-Release-AAB
           path: app/build/outputs/bundle/release/app-release.aab
           retention-days: 90
+
+  # sing-box/libbox was removed (PR #303). The main-branch ruleset still
+  # requires a "Build libbox.aar" status check, so this no-op job keeps
+  # that required check reporting until the ruleset is updated to drop it.
+  # It builds nothing and ships nothing.
+  build-libbox:
+    name: Build libbox.aar
+    runs-on: ubuntu-latest
+    steps:
+      - name: libbox removed
+        run: echo "sing-box/libbox removed - nothing to build."

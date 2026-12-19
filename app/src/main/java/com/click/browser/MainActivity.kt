@@ -2494,7 +2494,7 @@ class MainActivity : FragmentActivity() {
                     if (!started) {
                         Toast.makeText(
                             this@MainActivity,
-                            "Click VPN is active. Disconnect it before enabling V9 Shield.",
+                            "Couldn't start V9 Shield. Try again.",
                             Toast.LENGTH_LONG
                         ).show()
                     } else {
@@ -2512,20 +2512,12 @@ class MainActivity : FragmentActivity() {
                     com.click.browser.engine.V9VpnController.stop(this@MainActivity)
                     syncV9ShieldFlag(expectedOn = false)
                 } else {
-                    if (com.click.browser.engine.V9VpnController.isBlockedByClickVpn()) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Click VPN is active. Disconnect it before enabling V9 Shield.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        return
-                    }
                     val intent = com.click.browser.engine.V9VpnController.prepareIntent(this@MainActivity)
                     if (intent == null) {
                         if (!com.click.browser.engine.V9VpnController.start(this@MainActivity)) {
                             Toast.makeText(
                                 this@MainActivity,
-                                "Click VPN is active. Disconnect it before enabling V9 Shield.",
+                                "Couldn't start V9 Shield. Try again.",
                                 Toast.LENGTH_LONG
                             ).show()
                             return
@@ -2813,7 +2805,7 @@ class MainActivity : FragmentActivity() {
             var showExitConfirm by remember { mutableStateOf(false) }
             // V9 Shield and Power Mode intro animation states.
             var showV9Shield by remember { mutableStateOf(false) }
-            // Click VPN screen (full IP tunnel via sing-box).
+            // Click VPN screen (manual custom server settings; connecting not supported yet).
             var showVpn by remember { mutableStateOf(false) }
             // Help & Feedback screen.
             var showHelp by remember { mutableStateOf(false) }
@@ -10036,7 +10028,7 @@ class MainActivity : FragmentActivity() {
                             if (showV9Shield) {
                                 V9ShieldScreen(onClose = { showV9Shield = false })
                             }
-                            // Click VPN screen (full IP tunnel via sing-box).
+                            // Click VPN screen (manual custom server settings; connecting not supported yet).
                             if (showVpn) {
                                 com.click.browser.ui.screens.VpnScreen(
                                     onClose = { showVpn = false })

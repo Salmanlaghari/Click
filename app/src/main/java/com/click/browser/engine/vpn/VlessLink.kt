@@ -9,14 +9,13 @@ import java.net.URLEncoder
  * every field a user needs to describe their own VLESS server.
  *
  * This is the single source of truth for VLESS links in Click:
- * [VpnConfigBuilder] builds the sing-box outbound from it, and the VPN
- * screen's manual form edits it field by field. Parsing is strict about
+ * the VPN screen's manual form edits it field by field. Parsing is strict about
  * the parts that would silently break a connection (missing UUID/host,
  * bad port, unknown transport/security) and lenient about the rest.
  *
  * Supported transports: tcp, ws, grpc. Supported security: none, tls,
  * reality. Anything else returns null from [parse] so the UI can reject
- * the link honestly instead of saving a server that can never connect.
+ * the link honestly instead of saving an invalid server.
  */
 data class VlessLink(
     val uuid: String,

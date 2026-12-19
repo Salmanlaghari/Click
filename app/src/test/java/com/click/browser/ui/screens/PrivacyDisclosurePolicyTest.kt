@@ -64,14 +64,4 @@ class PrivacyDisclosurePolicyTest {
         assertFalse(disclosure.contains("phishing and adult content where you enable it"))
         assertEquals("DNS queries blocked", PrivacyDisclosurePolicy.V9_BLOCK_COUNT_LABEL)
     }
-
-    @Test
-    fun vpnDnsLeakTestIsDescribedAsASpotCheckNotAProof() {
-        val guidance = PrivacyDisclosurePolicy.VPN_DNS_LEAK_TEST_GUIDANCE
-
-        assertTrue(guidance.contains("An unexpected ISP resolver may indicate a leak"))
-        assertTrue(guidance.contains("only a spot check"))
-        assertTrue(guidance.contains("cannot guarantee"))
-        assertFalse(guidance.contains("proves there is no DNS leak"))
-    }
 }

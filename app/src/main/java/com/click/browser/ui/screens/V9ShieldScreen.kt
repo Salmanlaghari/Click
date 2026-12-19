@@ -84,7 +84,7 @@ fun V9ShieldScreen(onClose: () -> Unit) {
             } else {
                 Toast.makeText(
                     context,
-                    "Click VPN is active. Disconnect it before enabling V9 Shield.",
+                    "Couldn't start V9 Shield. Try again.",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -93,14 +93,6 @@ fun V9ShieldScreen(onClose: () -> Unit) {
 
     fun setVpn(on: Boolean) {
         if (on) {
-            if (V9VpnController.isBlockedByClickVpn()) {
-                Toast.makeText(
-                    context,
-                    "Click VPN is active. Disconnect it before enabling V9 Shield.",
-                    Toast.LENGTH_LONG
-                ).show()
-                return
-            }
             val intent = V9VpnController.prepareIntent(context)
             if (intent == null) {
                 if (V9VpnController.start(context)) {
@@ -108,7 +100,7 @@ fun V9ShieldScreen(onClose: () -> Unit) {
                 } else {
                     Toast.makeText(
                         context,
-                        "Click VPN is active. Disconnect it before enabling V9 Shield.",
+                        "Couldn't start V9 Shield. Try again.",
                         Toast.LENGTH_LONG
                     ).show()
                 }

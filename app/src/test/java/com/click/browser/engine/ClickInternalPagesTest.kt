@@ -8,11 +8,11 @@ import org.junit.Test
 class ClickInternalPagesTest {
 
     @Test
-    fun vpnCatalogAndDestinationDescribeTheFullTunnelVpn() {
+    fun vpnCatalogAndDestinationDescribeManualCustomServerSettings() {
         val vpnPage = ClickInternalPages.PAGES.single { it.key == "vpn" }
 
         assertEquals("Click VPN", vpnPage.title)
-        assertTrue(vpnPage.desc.contains("full-tunnel", ignoreCase = true))
+        assertTrue(vpnPage.desc.contains("Manual custom server", ignoreCase = true))
         assertEquals(
             ClickInternalPages.SecurityPageDestination.CLICK_VPN,
             ClickInternalPages.securityPageDestination("vpn")
