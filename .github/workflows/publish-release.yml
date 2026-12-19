@@ -13,11 +13,11 @@ on:
       tag:
         description: "Release tag to create"
         required: true
-        default: "v1.8.2"
+        default: "v1.9.12"
       run_id:
         description: "Actions run ID whose Click-Browser-Release artifact holds the APK"
         required: true
-        default: "43821623060"
+        default: "50451088321"
 
 permissions:
   contents: write
@@ -28,7 +28,7 @@ jobs:
     name: Publish release with signed APK
     runs-on: ubuntu-latest
     steps:
-      # This workflow is PINNED to the 1.8.2 (code 23) release: the APK name,
+      # This workflow is PINNED to the 1.9.12 (code 44) release: the APK name,
       # its SHA-256 and the notes below are constants for that exact build.
       # The inputs exist so the pinned values are visible at dispatch time —
       # fail fast on anything else instead of publishing mismatched metadata.
@@ -38,8 +38,8 @@ jobs:
           TAG: ${{ inputs.tag }}
           RUN_ID: ${{ inputs.run_id }}
         run: |
-          if [ "$TAG" != "v1.8.2" ] || [ "$RUN_ID" != "43821623060" ]; then
-            echo "::error::This workflow is pinned to the 1.8.2 release (tag v1.8.2, run 43821623060); got tag=$TAG run_id=$RUN_ID. Update the pinned constants in publish-release.yml for a different release."
+          if [ "$TAG" != "v1.9.12" ] || [ "$RUN_ID" != "50451088321" ]; then
+            echo "::error::This workflow is pinned to the 1.9.12 release (tag v1.9.12, run 50451088321); got tag=$TAG run_id=$RUN_ID. Update the pinned constants in publish-release.yml for a different release."
             exit 1
           fi
 
@@ -48,34 +48,39 @@ jobs:
         with:
           name: Click-Browser-Release
           run-id: ${{ inputs.run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ github.token }}
 
       - name: Rename and verify the APK
         run: |
-          mv app-release.apk Click-Browser-1.8.2.apk
-          echo "5a4fbc3e06742de759c3054670870fbd321311744bf52fb970f9981f95960510  Click-Browser-1.8.2.apk" | sha256sum -c -
-          ls -la Click-Browser-1.8.2.apk
+          mv app-release.apk Click-Browser-1.9.12.apk
+          echo "dd77168fc1e6d8786bc6744c23baaefd6fb99ebbc31cb8a5520e33165e1ccb38  Click-Browser-1.9.12.apk" | sha256sum -c -
+          ls -la Click-Browser-1.9.12.apk
 
       - name: Write release notes
         run: |
           cat > notes.md << 'EOF'
-          ## Click Browser 1.8.2 (versionCode 23)
+          ## Click Browser 1.9.12 (versionCode 44)
 
-          ### Fix
-          - **"Page couldn't load" card on every site — fixed.** A stray Gecko load-error event (for example from a previous page's subresource) could be attributed to the page currently loading and then veto its successful load, so site after site showed the recovery card over a blank page. Load errors are now attributed only on an exact URL match, and a page that loads successfully always displays its content.
-          - When a page genuinely fails to load, the recovery card now shows the concrete reason (for example DNS, timeout, or connection refused) so the failure is diagnosable.
+          Smaller, faster app.
+
+          ### What's new
+          - **Built-in VPN removed.** The sing-box engine and the built-in Canada server are gone, so the app is much lighter. Manual custom server settings are kept: you can still add, paste, import, edit, delete and select your own servers (saved on this device only; there is no connect button in this build).
+          - **Private tab fixed.** Private tabs now open a proper dark private screen with a lock note and search — no homepage news and no history.
+          - **Lighter download.** Optimized code and resources (DEX/R8); the Play bundle dropped from ~176 MB to ~143 MB.
+          - V9 Shield (DNS protection) is separate and keeps working.
 
           ### Download
-          - **Click-Browser-1.8.2.apk** — release-signed with the Click keystore.
-          - SHA-256: `5a4fbc3e06742de759c3054670870fbd321311744bf52fb970f9981f95960510`
+          - **Click-Browser-1.9.12.apk** — release-signed with the Click keystore, installs over your existing Click Browser.
+          - SHA-256: `dd77168fc1e6d8786bc6744c23baaefd6fb99ebbc31cb8a5520e33165e1ccb38`
+          - Also on Google Play: https://play.google.com/store/apps/details?id=com.teampkai.clickbrowser
 
-          This is the same build as the Click 1.8.2 (code 23) draft on Google Play.
+          This is the same 1.9.12 (code 44) build submitted to Google Play production.
           EOF
           cat notes.md
 
       - name: Create the GitHub release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           # No checkout in this workflow, so gh cannot infer the repo from a
           # local .git — name it explicitly (first dispatch failed on this).
           GH_REPO: ${{ github.repository }}
@@ -87,6 +92,7 @@ jobs:
             echo "::error::Release $TAG already exists. Delete it manually first if re-publishing is intended."
             exit 1
           fi
-          gh release create "$TAG" Click-Browser-1.8.2.apk \
-            --title "Click Browser 1.8.2" \
+          gh release create "$TAG" Click-Browser-1.9.12.apk \
+            --title "Click Browser 1.9.12" \
+            --target 92b625ddf869498168ed47e28d2b1649426935c6 \
             --notes-file notes.md
