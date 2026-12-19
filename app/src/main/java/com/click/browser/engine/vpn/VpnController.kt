@@ -102,7 +102,7 @@ object VpnController {
     /**
      * Quick client-side sanity check for a manual proxy link.
      * vless://: VlessLink.parse succeeds; reality needs publicKey.
-     * trojan://: host, port (1-65535), and userinfo present.
+     * trojan://: host, userinfo present, and port optional (defaults to 443).
      * vmess:// / ss://: payload after :// is at least 8 chars, no spaces.
      * anything else: false.
      */
@@ -116,7 +116,7 @@ object VpnController {
             trimmed.startsWith("trojan://", ignoreCase = true) -> {
                 try {
                     val uri = URI(trimmed)
-                    !uri.host.isNullOrBlank() && uri.port in 1..65535 && !uri.userInfo.isNullOrBlank()
+                    !uri.host.isNullOrBlank() && (uri.port == -1 || uri.port in 1..65535) && !uri.userInfo.isNullOrBlank()
                 } catch (_: Exception) {
                     false
                 }
